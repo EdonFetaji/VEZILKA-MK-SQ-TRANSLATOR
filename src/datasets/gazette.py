@@ -5,6 +5,8 @@ from __future__ import annotations
 import json
 from typing import Any, ClassVar
 
+import numpy as np
+
 from src.datasets.base import DatasetLoader, RecordKind, hub_files, parquet_batches
 from src.pipeline.registry import register_loader
 
@@ -21,25 +23,21 @@ META_COLUMNS = (
     "sonar_cosine",
 )
 
-
 @register_loader("gazette")
 class GazetteLoader(DatasetLoader):
     """``EdonFetaji/slvesnik-mk-sq-clean``, with issue-disjoint ``train``/``validation``/``test`` splits.
 
     ``doc_id`` is the Gazette issue (its ``source_pdf``, the unit the repository splits on).
-    Selection rule ``slice`` names one part of the training pool, split by whole issues and
-    stratified by year at TG-D0:
+    Training reads the repository's ``train`` split in full (TG-20, TG-21). Selection rules:
 
-    * ``L_MAIN`` (68%, TG-20 and TG-21), ``L_ARMS`` (16%, every TG-30 arm) and
-      ``L_FRESH`` (16%, TG-31 only; ``max_rows`` caps it at the matched 28,161 rows)
-    * ``novel_only: true`` on ``test`` gives GAZ_TEST_NOVEL (templates and near-duplicates removed)
-
-    Training pairs that repeat a dev or test sentence (GAZ_REMOVED) are never returned.
+    * ``subset: N`` a fixed seeded sample of N rows (GAZ_DEV's 1,000-segment dev-loss subset)
+    * ``max_rows``
+    * ``slice`` (L_ARMS / L_FRESH in the TG-30 configs) and ``novel_only`` are not implemented
     """
 
     kind = RecordKind.PARALLEL
     splits = ("train", "validation", "test")
-    select_rules: ClassVar[tuple[str, ...]] = ("slice", "max_rows", "novel_only")
+    select_rules: ClassVar[tuple[str, ...]] = ("slice", "max_rows", "novel_only", "subset", "seed")
     repo = "EdonFetaji/slvesnik-mk-sq-clean"
     revision = "e9ed9fb67e6b5cc015354d64987d57bc790cd683"
 
@@ -57,4 +55,16 @@ class GazetteLoader(DatasetLoader):
             }
 
     def select(self, ds, **rules: Any):
-        raise NotImplementedError("GazetteLoader.select")
+        """``subset`` / ``max_rows`` narrow a split. Training uses the repository's train split as is."""
+        if rules.get("novel_only"):
+            raise NotImplementedError("novel_only (GAZ_TEST_NOVEL) is not implemented yet")
+        if rules.get("slice"):
+            raise NotImplementedError(f"slice {rules['slice']!r}: no L split (train uses the full train split)")
+        if rules.get("subset"):
+            n = int(rules["subset"])
+            if n < len(ds):
+                rng = np.random.default_rng(int(rules.get("seed", 1)))
+                ds = ds.select(sorted(rng.choice(len(ds), size=n, replace=False).tolist()))
+        if rules.get("max_rows"):
+            ds = ds.select(range(min(int(rules["max_rows"]), len(ds))))
+        return self.validate(ds)

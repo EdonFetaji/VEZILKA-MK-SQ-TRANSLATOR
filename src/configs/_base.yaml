@@ -17,6 +17,8 @@ model:
   attn_implementation: kernels-community/flash-attn2   # FA2 via the kernel hub (v4: cu132 aarch64 build, checked on the GB10).
                                                        # The name "flash_attention_2" is refused for Gemma3ForConditionalGeneration
                                                        # (image-token mask); text-only training never has image tokens. Fallback: sdpa
+  processor_from: google/translategemma-12b-it            # chat template + tokenizer + image processor, for every
+  processor_revision: d1b225e1caa17f1ddc7e62065d8637d0923f34e2  # run and eval (the revision TG-10 trained with)
   freeze:                   # token embeddings (shared with the output layer) + vision encoder
     - "*embed_tokens*"
     - "*vision_tower*"
@@ -26,7 +28,7 @@ data:
   max_length: 2048
   packing: true
   eval:                     # development data only; test sets are scored separately
-    - {name: GAZ_DEV,    loader: gazette, split: validation, task: translation, directions: both}
+    - {name: GAZ_DEV,    loader: gazette, split: validation, select: {subset: 1000}, task: translation, directions: both}  # CSV: fixed 1,000-segment subset
     - {name: FLORES_DEV, loader: flores,  split: dev,        task: translation, directions: both}
 
 training:

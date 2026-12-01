@@ -59,7 +59,9 @@ def close_tracking(trainer) -> None:
 
 
 def with_max_steps(cfg: RunConfig, max_steps: int) -> RunConfig:
-    return dataclasses.replace(cfg, training=dataclasses.replace(cfg.training, max_steps=max_steps))
+    """An explicit step count (pilots, tests) wins over ``max_steps_from_data``."""
+    return dataclasses.replace(cfg, training=dataclasses.replace(cfg.training, max_steps=max_steps,
+                                                                 max_steps_from_data=False))
 
 
 def main(argv: list[str] | None = None) -> int:

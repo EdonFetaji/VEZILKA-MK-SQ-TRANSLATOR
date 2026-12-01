@@ -42,6 +42,7 @@ training:
     every_steps: null
     keep_steps: []
     with_optimizer: false
+  max_steps_from_data: false
   resume: {from_run: TG-10, from_step: 1568, optimizer_state: true, start_global_step: 1568}
   gradient_checkpointing: true
   fused_cross_entropy: true

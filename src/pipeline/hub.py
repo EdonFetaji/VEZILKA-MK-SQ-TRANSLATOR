@@ -175,7 +175,7 @@ def resolve_init(cfg: RunConfig, state: Mapping[str, Any]) -> tuple[str, str | N
     * a hub model id (``google/...``): itself, at ``model.revision``;
     * a branch (``training.resume.from_run``): the parent's local kept checkpoint at ``from_step``;
     * ``run:<ID>``: the chosen endpoint for ``<ID>`` if one was selected (``select-endpoint``), then
-      that run's pushed folder at its pinned commit, else its local ``model/`` directory.
+      that run's local ``model/`` directory, else its pushed folder at its pinned commit.
     """
     parent = parent_id(cfg)
     if parent is None:
@@ -190,11 +190,11 @@ def resolve_init(cfg: RunConfig, state: Mapping[str, Any]) -> tuple[str, str | N
         return str(path), None, None
     target = state.get("endpoints", {}).get(parent, parent)
     info = state.get("runs", {}).get(target, {})
+    local = RUNS_DIR / target / "model"
+    if (local / "config.json").exists():  # same weights as the pushed folder, no 24 GB download
+        return str(local), None, None
     if info.get("commit") and info.get("weights_pushed"):
         return info["repo"], f"{info.get('folder') or target}/model", info["commit"]
-    local = RUNS_DIR / target / "model"
-    if local.exists():
-        return str(local), None, None
     raise HubError(f"{cfg.run_id}: parent {target} has neither pushed weights nor a local model/ directory")
 
 

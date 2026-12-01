@@ -326,14 +326,22 @@ class OpusLoader(DatasetLoader):
             }
 
     def frozen_path(self, tag: str = "G", seed: int = 1) -> Path:
-        if tag != "G":
-            raise NotImplementedError(f"tag {tag!r} is not frozen yet (only G, for TG-10)")
+        """G and G_REPLAY share G's frozen file: G_REPLAY is examples drawn from G (the mixture samples
+        them to the entry's ``tokens_m`` budget with the run seed)."""
+        if tag not in ("G", "G_REPLAY"):
+            raise NotImplementedError(f"tag {tag!r} is not frozen yet (G, G_REPLAY)")
         side = self.path("train").with_suffix(".json")
         rev = json.loads(side.read_text()).get("revision") if side.exists() else None
         return frozen_dir(rev or self.opt("revision"), seed, Path(self.options.get("cache_dir", CACHE_ROOT)))
 
+    def frozen_file(self, **rules: Any) -> Path | None:
+        """The frozen file a selection reads, for preflight; ``None`` if none."""
+        if not rules.get("tag"):
+            return None
+        return self.frozen_path(rules["tag"], int(rules.get("seed", 1))) / "train.arrow"
+
     def select(self, ds, **rules: Any):
-        """``tag: G`` → the frozen TG-D0 file (already in its one shuffled order, with ``direction``).
+        """``tag: G`` (or ``G_REPLAY``, the same examples) → the frozen TG-D0 file (already in its one shuffled order, with ``direction``).
 
         ``source_ids`` filters it (order kept); ``stream_from`` / ``stream_to`` slice it by example.
         ``ds`` (the whole repository) is not used: G's membership lives in the frozen file.
@@ -343,7 +351,7 @@ class OpusLoader(DatasetLoader):
             raise NotImplementedError(f"opus select rules {sorted(unknown)} are not implemented yet")
         tag = rules.get("tag")
         if tag is None:
-            raise ValueError("opus select needs a tag (G)")
+            raise ValueError("opus select needs a tag (G or G_REPLAY)")
         path = self.frozen_path(tag, int(rules.get("seed", 1)))
         if not (path / "train.arrow").exists():
             raise FileNotFoundError(f"{path / 'train.arrow'} missing: run `python training_pipeline.py freeze G`")

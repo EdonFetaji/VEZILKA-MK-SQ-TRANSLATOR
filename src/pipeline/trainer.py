@@ -175,9 +175,23 @@ def allow_text_only_flash_attention(attn: str | None) -> list[str]:
     return changed
 
 
+def load_processor(cfg: RunConfig, path: str | None = None, kw: dict[str, Any] | None = None) -> Any:
+    """The processor always comes from ``model.processor_from`` (the base TranslateGemma) when set: kept
+    checkpoints hold only the training-time tokenizer (eos switched to <end_of_turn>, no image processor)."""
+    from transformers import AutoProcessor, AutoTokenizer
+
+    if cfg.model.processor_from:
+        path, kw = cfg.model.processor_from, {"revision": cfg.model.processor_revision}
+    kw = kw or {}
+    try:
+        return AutoProcessor.from_pretrained(path, **kw)
+    except (OSError, ValueError, TypeError):
+        return AutoTokenizer.from_pretrained(path, **kw)
+
+
 def load_model_and_tokenizer(cfg: RunConfig, run_dir: str | Path | None = None) -> tuple[Any, Any]:
     """fp32 model + processor, frozen per ``cfg.model.freeze``; branches load the parent's kept step."""
-    from transformers import AutoModelForImageTextToText, AutoProcessor, AutoTokenizer
+    from transformers import AutoModelForImageTextToText
 
     rd = run_dir_for(cfg, run_dir)
     src = branch_source(cfg, rd)
@@ -198,10 +212,7 @@ def load_model_and_tokenizer(cfg: RunConfig, run_dir: str | Path | None = None) 
         device_map="cuda" if cuda else None,  # straight to the device: no second copy in unified memory
         **kw,
     )
-    try:
-        processor = AutoProcessor.from_pretrained(path, **kw)
-    except (OSError, ValueError, TypeError):
-        processor = AutoTokenizer.from_pretrained(path, **kw)
+    processor = load_processor(cfg, path, kw)
 
     autocast = cfg.training.bf16 and cuda
     freeze_parameters(model, cfg.model.freeze, cast_frozen_to=torch.bfloat16 if autocast else None)
@@ -366,6 +377,7 @@ def build_trainer(
     from trl import SFTConfig, SFTTrainer
 
     t, rd = cfg.training, run_dir_for(cfg, run_dir)
+    planned = t.max_steps
     cuda = torch.cuda.is_available()
     every = t.save.get("every_steps")
     try:
@@ -438,6 +450,15 @@ def build_trainer(
         per_pass = math.ceil(rows / t.micro_batch_rows) // t.grad_accum
         log.info("data: %d packed rows of %d tokens = %d updates per pass; max_steps %d",
                  rows, cfg.data.max_length, per_pass, t.max_steps)
+        if t.max_steps_from_data and not skip and per_pass != t.max_steps:
+            cfg = steps_from_data(cfg, per_pass)
+            t = cfg.training
+            trainer.args.max_steps = t.max_steps
+            trainer.lr_scheduler = build_scheduler(cfg, optimizer)
+            _write_json(rd / "schedule.json", {"planned_max_steps": int(planned), "max_steps": t.max_steps,
+                                               "packed_rows": rows, "lr_schedule": t.lr_schedule})
+            log.info("data: max_steps_from_data -> max_steps %d (planned %d), schedule %s",
+                     t.max_steps, planned, t.lr_schedule)
         if not skip and not (0.99 * per_pass <= t.max_steps <= per_pass):
             log.warning("data: max_steps %d != one pass (%d updates): the run %s", t.max_steps, per_pass,
                         "repeats data" if t.max_steps > per_pass else "stops before the end of the stream")
@@ -463,6 +484,27 @@ def build_trainer(
         log.info("branch: optimizer state from %s", src / "optimizer.pt")
     log.info("schedule: %s from global step %d for %d steps", t.lr_schedule, start_step(cfg), t.max_steps)
     return trainer
+
+
+def steps_from_data(cfg: RunConfig, n: int) -> RunConfig:
+    """``cfg`` with ``max_steps = n`` (one measured pass) and the schedule's step counts scaled from the
+    planned ``max_steps`` in proportion (3% warm-up stays 3%)."""
+    import dataclasses
+
+    t = cfg.training
+    f = n / int(t.max_steps)
+    sched = dict(t.lr_schedule)
+    for k in ("warmup_steps", "constant_end_step", "cooldown_steps"):
+        if sched.get(k):
+            sched[k] = max(1, round(int(sched[k]) * f))
+    if sched.get("constant_end_step") and sched.get("cooldown_steps"):
+        sched["constant_end_step"] = n - sched["cooldown_steps"]
+    return dataclasses.replace(cfg, training=dataclasses.replace(t, max_steps=n, lr_schedule=sched))
+
+
+def _write_json(path: Path, obj: Any) -> None:
+    path.parent.mkdir(parents=True, exist_ok=True)
+    path.write_text(json.dumps(obj, indent=2, default=str) + "\n")
 
 
 def continue_stream(cfg: RunConfig, trainer: Any) -> int:

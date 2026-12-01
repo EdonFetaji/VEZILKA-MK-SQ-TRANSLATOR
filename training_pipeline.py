@@ -6,6 +6,8 @@
     python training_pipeline.py run TG-10 [--wandb online|offline|disabled] [-- <train.py args>]
     python training_pipeline.py run --next | --all [--priority 1]
     python training_pipeline.py decide TG-35-s1 go|skip  # outcome of an "only if ..." condition
+    python training_pipeline.py eval TG-00|TG-10 [--force] # decode FLORES_DEV (+GAZ_DEV) -> eval/final/scores.json
+    python training_pipeline.py size-check TG-10 [--apply] # TG-10 endpoint from TG-10 vs CD10 (chrF++ bootstrap)
     python training_pipeline.py select-endpoint TG-10 TG-10-CD10
     python training_pipeline.py push TG-20 [--dry-run] [--replace] [--no-weights]
     python training_pipeline.py status
@@ -29,6 +31,7 @@ import re
 import shutil
 import subprocess
 import sys
+from datetime import UTC, datetime
 from pathlib import Path
 from typing import Any
 
@@ -91,10 +94,9 @@ DATA_TEMPLATES: dict[str, tuple[str | None, dict[str, Any]]] = {
         {
             "mixture": [
                 {
-                    "name": "L_MAIN",
+                    "name": "GAZ_TRAIN",  # the repository's full train split (no L split)
                     "loader": "gazette",
                     "split": "train",
-                    "select": {"slice": "L_MAIN"},
                     "task": "translation",
                     "directions": "both",
                 },
@@ -281,6 +283,8 @@ def training_from_row(row: dict[str, str], rows: list[dict[str, str]]) -> dict[s
             "keep_steps": keep,
             "with_optimizer": bool(keep),
         },
+        # CSV max_steps_rule: one measured pass (branches and runs with kept steps keep their fixed counts)
+        "max_steps_from_data": not keep and not resumes,
         "resume": {
             "from_run": row["init_from"] if resumes else None,
             "from_step": start if resumes else None,
@@ -492,18 +496,142 @@ def gpu_busy() -> list[str]:
     return [ln for ln in out.stdout.splitlines() if ln.strip()]
 
 
-def evaluate(cfg: RunConfig) -> None:
-    """Decoded evaluation (vLLM) hook. TODO: no eval module yet; dev loss is logged during training.
+COMET_PKG = "unbabel-comet==2.2.7"
+BASE_RUN = "TG-00"  # the original TranslateGemma, scored with the same settings (no config: not trained)
 
-    Whatever scores exist (``runs/<id>/eval/<point>/scores.json``: BLEU, chrF++, COMET per set and
-    direction) are sent to the run's W&B run.
-    """
-    print(f"WARNING evaluate({cfg.run_id}) decoding skipped: no decoded-eval module yet (dev loss is in metrics/)")
-    status = hub._read_json(hub.run_dir(cfg) / "status.json")
-    for scores in sorted((hub.run_dir(cfg) / "eval").glob("*/scores.json")):
-        point = scores.parent.name
-        if tracking.log_eval(cfg, hub.run_dir(cfg), point, hub._read_json(scores), status.get("step")):
-            print(f"  wandb: logged eval/{point}")
+
+def decoded_sets(cfg: RunConfig | None) -> list[str]:
+    """CSV ``decoded_eval_sets_metrics``: FLORES_DEV for the general stage, + the GAZ_DEV subset after it."""
+    if cfg is None or str(cfg.plan.get("stage", "")).startswith("general"):
+        return ["FLORES_DEV"]
+    return ["FLORES_DEV", "GAZ_DEV"]
+
+
+def _git_sha() -> str | None:
+    r = subprocess.run(["git", "rev-parse", "HEAD"], cwd=ROOT, capture_output=True, text=True, check=False)
+    return r.stdout.strip() or None
+
+
+def base_model() -> tuple[str, str | None]:
+    m = yaml.safe_load((CONFIG_DIR / "_base.yaml").read_text())["model"]
+    return m["processor_from"], m.get("processor_revision")
+
+
+def evaluate_model(run_id: str, model: str, revision: str | None, out: Path, sets: list[str],
+                   force: bool = False, step: int | None = None) -> dict[str, Any] | None:
+    """Decode (subprocess) → COMET (isolated env) → metrics → ``out/scores.json``. Never raises."""
+    from src.eval import report
+
+    scores_f = out / "scores.json"
+    if scores_f.exists() and not force:
+        print(f"{run_id}: already scored ({scores_f}); --force to redo")
+        return json.loads(scores_f.read_text())
+    proc_from, proc_rev = base_model()
+    cmd = [sys.executable, "-m", "src.eval.decode", "--model", model, "--out", str(out), "--sets", *sets,
+           "--processor-from", proc_from]
+    if revision:
+        cmd += ["--revision", revision]
+    if proc_rev:
+        cmd += ["--processor-revision", proc_rev]
+    print("$ " + " ".join(cmd))
+    if subprocess.run(cmd, cwd=ROOT, check=False).returncode != 0:
+        print(f"ERROR {run_id}: decoding failed; no scores written")
+        return None
+    hyps = sorted(str(p) for p in out.glob("hyps.*.jsonl"))
+    if shutil.which("uv"):
+        ccmd = ["uv", "run", "--isolated", "--no-project", "--python", "3.12", "--with", COMET_PKG,
+                "python", str(ROOT / "src" / "eval" / "comet_score.py"), *hyps]
+        print("$ " + " ".join(ccmd[:9]) + " ...")
+        if subprocess.run(ccmd, cwd=ROOT, check=False).returncode != 0:
+            print(f"WARNING {run_id}: COMET failed (see *.comet.json); other metrics still written")
+    else:
+        print("WARNING uv not found: COMET skipped")
+    try:
+        from src.eval.metrics import load_lid
+
+        lid = load_lid()
+    except Exception as e:  # noqa: BLE001 (wrong-language rate is then reported as unavailable)
+        print(f"WARNING OpenLID unavailable ({type(e).__name__}: {e}); wrong-language rate skipped")
+        lid = None
+    scores = report.score_dir(out, lid)
+    decode_meta = hub._read_json(out / "decode.json")
+    scores = {"run_id": run_id, "point": out.name, "model": model, "revision": revision, "step": step,
+              "decoding": decode_meta.get("decoding"), "decode_seconds": decode_meta.get("seconds"),
+              "git": _git_sha(), "created": datetime.now(UTC).isoformat(timespec="seconds"),
+              **scores}
+    scores_f.write_text(json.dumps(scores, indent=2, ensure_ascii=False) + "\n")
+    print(f"{run_id}: wrote {scores_f}")
+    for key, m in report.flat(scores).items():
+        print(f"  {key:<20} " + "  ".join(f"{k} {m[k]:.4g}" for k in report.HEADLINE if k in m))
+    return scores
+
+
+def evaluate(cfg: RunConfig, point: str = "final", force: bool = False) -> dict[str, Any] | None:
+    """Score a finished run's ``model/`` on its decoded dev sets; log the summary to its W&B run."""
+    from src.eval import report
+
+    rd = hub.run_dir(cfg)
+    model = rd / "model"
+    if not (model / "config.json").exists():
+        print(f"WARNING evaluate({cfg.run_id}): no {model}; nothing to score")
+        return None
+    step = hub._read_json(rd / "status.json").get("step")
+    scores = evaluate_model(cfg.run_id, str(model), None, rd / "eval" / point, decoded_sets(cfg), force, step)
+    if scores and tracking.log_eval(cfg, rd, point, report.flat(scores), step):
+        print(f"  wandb: logged eval/{point}")
+    return scores
+
+
+def cmd_eval(args: argparse.Namespace) -> int:
+    if args.run == BASE_RUN:
+        model, rev = base_model()
+        out = hub.RUNS_DIR / BASE_RUN / "eval" / args.point
+        sets = args.sets or ["FLORES_DEV"]
+        return 0 if evaluate_model(BASE_RUN, model, rev, out, sets, args.force) else 1
+    configs = load_all()
+    if args.run not in configs:
+        raise SystemExit(f"unknown run {args.run} (or {BASE_RUN} for the original TranslateGemma)")
+    return 0 if evaluate(configs[args.run], args.point, args.force) else 1
+
+
+def cmd_size_check(args: argparse.Namespace) -> int:
+    """Decide the TG-10 endpoint from the decoded FLORES_DEV outputs (rule in ``src/eval/report.py``)."""
+    from src.eval import report
+
+    configs, state = load_all(), hub.load_state()
+    branches = sorted(c.run_id for c in configs.values() if c.training.resume["from_run"] == args.run
+                      and c.run_id.endswith(("CD06", "CD10")))
+    dirs = {}
+    for rid in (BASE_RUN, args.run, *branches):
+        d = hub.RUNS_DIR / rid / "eval" / "final"
+        if not (d / "hyps.FLORES_DEV.mk-sq.jsonl").exists():
+            if rid == BASE_RUN:
+                print(f"note: {BASE_RUN} not scored; no gains vs the base model")
+                continue
+            if not rid.endswith("CD10"):  # CD06 is never the endpoint: compared only if it was trained
+                print(f"note: {rid} not scored; left out of the comparison")
+                continue
+            raise SystemExit(f"{rid} has no decoded FLORES_DEV outputs ({d}); run `eval {rid}` first")
+        dirs[rid] = d
+    res = report.size_check(dirs, full=args.run, cd10=f"{args.run}-CD10")
+    res["scores"] = {rid: report.flat(hub._read_json(d / "scores.json")) for rid, d in dirs.items()}
+    out = hub.RUNS_DIR / args.run / "size_check.json"
+    out.write_text(json.dumps(res, indent=2) + "\n")
+    print(f"wrote {out}")
+    for key, comp in res["comparisons"].items():
+        for pair, m in comp.items():
+            c = m["chrf++"]
+            print(f"  {key:<20} {pair:<26} chrF++ {c['delta']:+.2f} [{c['ci95'][0]:+.2f}, {c['ci95'][1]:+.2f}]")
+    print(f"endpoint: {res['endpoint']} ({res['rule']})")
+    if res["consider_ext"]:
+        print(f"note: {args.run} wins beyond the interval; it is the endpoint (TG-10-EXT stays optional)")
+    if args.apply:
+        if state["runs"].get(res["endpoint"], {}).get("status") != "done":
+            raise SystemExit(f"{res['endpoint']} is not marked done in the pipeline state")
+        state["endpoints"][args.run] = res["endpoint"]
+        hub.save_state(state)
+        print(f"run:{args.run} now resolves to {res['endpoint']}")
+    return 0
 
 
 def track_push(cfg: RunConfig, state: dict[str, Any]) -> None:
@@ -536,14 +664,13 @@ def preflight(
     from src.pipeline import registry
 
     for e in (*cfg.data.shared, *cfg.data.mixture):
-        frozen = getattr(registry.get_loader(e.loader), "frozen_path", None)
-        if frozen is not None and e.select.get("tag"):
-            f = frozen(registry.get_loader(e.loader)(**e.options), e.select["tag"],
-                       int(e.select.get("seed", 1))) / "train.arrow"
+        loader = registry.get_loader(e.loader)(**e.options)
+        f = loader.frozen_file(**e.select) if hasattr(loader, "frozen_file") else None
+        if f is not None:
             if not f.exists():
-                raise hub.HubError(f"{e.name}: tag {e.select['tag']} not frozen ({f}); run "
-                                   f"`python training_pipeline.py freeze {e.select['tag']}` first")
-            print(f"  frozen {e.select['tag']}: {f}")
+                raise hub.HubError(f"{e.name}: {f.name} not frozen ({f}); run "
+                                   "`python training_pipeline.py freeze G` first")
+            print(f"  frozen {e.name}: {f}")
     if not args.skip_download:
 
         for e in (*cfg.data.shared, *cfg.data.mixture, *cfg.data.eval):
@@ -612,12 +739,10 @@ def cmd_run(args: argparse.Namespace) -> int:
 
 
 def cmd_freeze(args: argparse.Namespace) -> int:
-    """TG-D0 for one tag. Only G (TG-10 and its size-check branches) is implemented."""
+    """TG-D0 for tag G (TG-10, its branches, and G_REPLAY)."""
     from src.datasets.opus import freeze_g
     from src.pipeline import registry
 
-    if args.tag != "G":
-        raise SystemExit(f"freeze {args.tag}: only G is implemented")
     loader = registry.get_loader("opus")()
     path = freeze_g(loader, seed=args.seed, batch_size=args.batch_size,
                     allow_missing_eval=args.allow_missing_eval, force=args.force)
@@ -810,6 +935,18 @@ def main(argv: list[str] | None = None) -> int:
                    help="continue if a dev/test set for the overlap check cannot be loaded (warns)")
     p.add_argument("--force", action="store_true", help="rebuild even if the frozen file exists")
     p.set_defaults(fn=cmd_freeze)
+
+    p = sub.add_parser("eval", help="decode + score a finished run (or TG-00, the base model) -> eval/<point>/scores.json")
+    p.add_argument("run")
+    p.add_argument("--point", default="final")
+    p.add_argument("--sets", nargs="+", default=None, help="TG-00 only (default FLORES_DEV)")
+    p.add_argument("--force", action="store_true", help="rescore even if scores.json exists")
+    p.set_defaults(fn=cmd_eval)
+
+    p = sub.add_parser("size-check", help="pick the TG-10 endpoint from the decoded FLORES_DEV outputs")
+    p.add_argument("run", nargs="?", default="TG-10")
+    p.add_argument("--apply", action="store_true", help="record the endpoint (select-endpoint)")
+    p.set_defaults(fn=cmd_size_check)
 
     p = sub.add_parser("decide", help="record the outcome of a run's 'only if' condition")
     p.add_argument("run")

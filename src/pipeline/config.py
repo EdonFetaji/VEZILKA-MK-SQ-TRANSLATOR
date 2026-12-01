@@ -75,6 +75,10 @@ class ModelConfig:
     attn_implementation: str | None = "sdpa"
     #: Parameter-name patterns (fnmatch) kept frozen.
     freeze: list[str] = field(default_factory=list)
+    #: Where the processor (chat template, tokenizer, image processor) always comes from: the base
+    #: TranslateGemma, never a checkpoint (kept checkpoints hold only the training-time tokenizer).
+    processor_from: str | None = None
+    processor_revision: str | None = None
 
 
 @dataclass(frozen=True)
@@ -113,6 +117,9 @@ class DataConfig:
 class TrainingConfig:
     #: Optimizer updates (CSV ``planned_updates``; an estimate until tokens are counted).
     max_steps: int | None = None
+    #: CSV rule ``max_steps = ceil(measured_tokens / 65536)``: use one measured pass over the packed
+    #: stream instead, scaling the schedule's step counts in proportion (non-branch runs without kept steps).
+    max_steps_from_data: bool = False
     micro_batch_rows: int = 4
     micro_batch_tokens: int = 8192
     grad_accum: int = 8
