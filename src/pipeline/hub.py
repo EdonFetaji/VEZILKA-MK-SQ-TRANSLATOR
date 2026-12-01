@@ -493,8 +493,9 @@ def push(
 
     staging = RUNS_DIR / "_upload" / cfg.run_id
     stage(entries, staging / folder)
-    api.upload_large_folder(
-        repo_id=repo, folder_path=staging, repo_type="model", private=(repo == PRIVATE_REPO)
+    # one commit for the run folder (huggingface_hub 2.x has no upload_large_folder; large files go via Xet)
+    api.upload_folder(
+        repo_id=repo, folder_path=staging, repo_type="model", commit_message=f"Add {folder}"
     )
 
     r = run_state(state, cfg.run_id)

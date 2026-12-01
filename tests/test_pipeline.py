@@ -198,7 +198,7 @@ def _api(tree: dict[str, int], private: bool = True):
             p.relative_to(folder_path).as_posix() for p in Path(folder_path).rglob("*") if p.is_file()
         )
 
-    api.upload_large_folder.side_effect = upload
+    api.upload_folder.side_effect = upload
     return api
 
 
@@ -254,7 +254,7 @@ def test_push_is_write_once(configs, finished):
     api = _api({"TG-33-s1/README.md": 10})
     with pytest.raises(hub.HubError, match="write-once"):
         hub.push(finished, configs, {"runs": {}, "endpoints": {}}, api, log=lambda s: None)
-    api.upload_large_folder.assert_not_called()
+    api.upload_folder.assert_not_called()
 
 
 def test_push_replace_deletes_and_squashes(configs, finished):
@@ -270,7 +270,7 @@ def test_refuses_restricted_push_if_private_repo_became_public(configs, finished
     api = _api({}, private=False)
     with pytest.raises(hub.HubError, match="PUBLIC"):
         hub.push(finished, configs, {"runs": {}, "endpoints": {}}, api, log=lambda s: None)
-    api.upload_large_folder.assert_not_called()
+    api.upload_folder.assert_not_called()
 
 
 def test_missing_private_repo_is_created_private(configs, finished):
@@ -292,7 +292,7 @@ def test_dry_run_uploads_nothing(configs, finished):
     assert out["weights"] and out["files"] >= 5
     for name in (
         "create_repo",
-        "upload_large_folder",
+        "upload_folder",
         "upload_file",
         "delete_folder",
         "super_squash_history",
