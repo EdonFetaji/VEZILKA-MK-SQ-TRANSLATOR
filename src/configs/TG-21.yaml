@@ -14,7 +14,7 @@ model:
 
 data:
   mixture:
-    - {name: GAZ_TRAIN, loader: gazette, split: train, task: translation, directions: both}
+    - {name: L_MAIN,   loader: gazette, split: train, select: {slice: L_MAIN}, task: translation, directions: both}
 
 training:
   max_steps: 778

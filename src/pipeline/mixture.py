@@ -14,7 +14,7 @@ For each ``data.shared`` and ``data.mixture`` entry:
 
 One frozen TG-D0 entry alone (TG-10's G, ``directions: frozen``) is already in its one shuffled order and
 is used as is. Several entries are concatenated and shuffled once with the data seed: the CSV's "seeded
-uniform interleave" (TG-20: GAZ_TRAIN + G_REPLAY). ``repeats`` (lexical arms) is not implemented yet.
+uniform interleave" (TG-20: L_MAIN + G_REPLAY). ``repeats`` (lexical arms) is not implemented yet.
 
 Everything stays a memory-mapped ``datasets.Dataset`` (Arrow files in the HF datasets cache next to
 the source), so the 1.75M examples are never all in RAM.

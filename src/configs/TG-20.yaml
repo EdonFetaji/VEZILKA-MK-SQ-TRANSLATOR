@@ -14,7 +14,7 @@ model:
 
 data:
   mixture:
-    - {name: GAZ_TRAIN, loader: gazette, split: train, task: translation, directions: both}
+    - {name: L_MAIN,   loader: gazette, split: train, select: {slice: L_MAIN}, task: translation, directions: both}
     # G_REPLAY: examples drawn from G (each keeps its frozen direction), seeded by the run seed, to 119.0M tokens
     - {name: G_REPLAY, loader: opus,    split: train, select: {tag: G_REPLAY}, task: translation, directions: frozen, tokens_m: 119.0}
 

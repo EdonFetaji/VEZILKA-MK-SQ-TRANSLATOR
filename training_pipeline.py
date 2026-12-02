@@ -8,6 +8,7 @@
     python training_pipeline.py decide TG-35-s1 go|skip  # outcome of an "only if ..." condition
     python training_pipeline.py eval TG-00|TG-10 [--force] # decode FLORES_DEV (+GAZ_DEV) -> eval/final/scores.json
     python training_pipeline.py size-check TG-10 [--apply] # TG-10 endpoint from TG-10 vs CD10 (chrF++ bootstrap)
+    python training_pipeline.py freeze L                 # Gazette train -> L_MAIN / L_ARMS / L_FRESH (TG-20+)
     python training_pipeline.py select-endpoint TG-10 TG-10-CD10
     python training_pipeline.py push TG-20 [--dry-run] [--replace] [--no-weights]
     python training_pipeline.py status
@@ -94,9 +95,10 @@ DATA_TEMPLATES: dict[str, tuple[str | None, dict[str, Any]]] = {
         {
             "mixture": [
                 {
-                    "name": "GAZ_TRAIN",  # the repository's full train split (no L split)
+                    "name": "L_MAIN",
                     "loader": "gazette",
                     "split": "train",
+                    "select": {"slice": "L_MAIN"},
                     "task": "translation",
                     "directions": "both",
                 },
@@ -668,8 +670,9 @@ def preflight(
         f = loader.frozen_file(**e.select) if hasattr(loader, "frozen_file") else None
         if f is not None:
             if not f.exists():
+                tag = "L" if e.loader == "gazette" else "G"
                 raise hub.HubError(f"{e.name}: {f.name} not frozen ({f}); run "
-                                   "`python training_pipeline.py freeze G` first")
+                                   f"`python training_pipeline.py freeze {tag}` first")
             print(f"  frozen {e.name}: {f}")
     if not args.skip_download:
 
@@ -739,10 +742,20 @@ def cmd_run(args: argparse.Namespace) -> int:
 
 
 def cmd_freeze(args: argparse.Namespace) -> int:
-    """TG-D0 for tag G (TG-10, its branches, and G_REPLAY)."""
+    """TG-D0 for one tag: G (TG-10, its branches, G_REPLAY) or L (Gazette train -> L_MAIN/L_ARMS/L_FRESH)."""
     from src.datasets.opus import freeze_g
     from src.pipeline import registry
 
+    if args.tag == "L":
+        from src.datasets.gazette import freeze_l
+
+        out = freeze_l(registry.get_loader("gazette")(), seed=args.seed,
+                       allow_missing_eval=args.allow_missing_eval, force=args.force)
+        side = json.loads((out / "L.json").read_text())
+        print(json.dumps({k: side[k] for k in ("pool_rows", "removed_gaz_removed", "kept_rows", "seed")}, indent=2))
+        for name, st in side["slices"].items():
+            print(f"  {name}: {st['rows']:,} rows, {st['issues']} issues, share {st['share']}")
+        return 0
     loader = registry.get_loader("opus")()
     path = freeze_g(loader, seed=args.seed, batch_size=args.batch_size,
                     allow_missing_eval=args.allow_missing_eval, force=args.force)
@@ -927,8 +940,8 @@ def main(argv: list[str] | None = None) -> int:
     p.epilog = "Arguments after `--` go to src.pipeline.train, e.g. `run TG-10 -- --max-steps 3`."
     p.set_defaults(fn=cmd_run)
 
-    p = sub.add_parser("freeze", help="TG-D0: build and freeze a dataset tag (G: LaBSE, select, shuffle)")
-    p.add_argument("tag", choices=("G",))
+    p = sub.add_parser("freeze", help="TG-D0: freeze a dataset tag (G: LaBSE, select, shuffle; L: Gazette train split)")
+    p.add_argument("tag", choices=("G", "L"))
     p.add_argument("--seed", type=int, default=1, help="selection / direction / shuffle seed (CSV: 1)")
     p.add_argument("--batch-size", type=int, default=512, help="LaBSE encode batch size")
     p.add_argument("--allow-missing-eval", action="store_true",
