@@ -13,10 +13,12 @@ model:
   init_from: run:TG-20
 
 data:
-  # V_DEF_PAR: definition pairs, LaBSE >= 0.70; TODO tokens_m (~1.7 passes, ~8.4M tokens)
+  # V_DEF_PAR: definition pairs, LaBSE >= 0.70, budget-matched to TG-33-s1's measured treatment tokens
+  # (13,039,158, measured 2026-12-07): split by pool tokens (verbis 6,197,148 : media literacy 554,732),
+  # so both get the same 1.93 passes (whole passes + a seeded partial pass).
   mixture:
-    - {name: V_DEF_PAR/verbis, loader: verbis, split: train, select: {exclude: V_HOLDOUT, def_labse_floor: 0.7}, task: definition_translation, directions: both}
-    - {name: V_DEF_PAR/media_literacy, loader: media_literacy, split: train, select: {exclude: V_HOLDOUT, def_labse_floor: 0.7}, task: definition_translation, directions: both}
+    - {name: V_DEF_PAR/verbis, loader: verbis, split: train, select: {exclude: V_HOLDOUT, def_labse_floor: 0.7}, task: definition_translation, directions: both, tokens_m: 11.967866}
+    - {name: V_DEF_PAR/media_literacy, loader: media_literacy, split: train, select: {exclude: V_HOLDOUT, def_labse_floor: 0.7}, task: definition_translation, directions: both, tokens_m: 1.071292}
 
 training:
   max_steps: 494

@@ -146,7 +146,10 @@ class GazetteLoader(DatasetLoader):
       ``L_MAIN`` (68%, TG-20 and TG-21), ``L_ARMS`` (16%, every TG-30 arm) and
       ``L_FRESH`` (16%, TG-31 only; ``max_rows`` caps it at the matched 28,161 rows)
     * ``subset: N`` a fixed seeded sample of N rows (GAZ_DEV's 1,000-segment dev-loss subset)
-    * ``max_rows``; ``novel_only`` (GAZ_TEST_NOVEL) is not implemented yet
+    * ``max_rows``
+    * ``novel_only`` (GAZ_TEST_NOVEL): drop rows whose either side, normalised as in ``freeze L``'s
+      dev/test-repeat check (``opus.norm``), equals a sentence of L_MAIN, L_ARMS or L_FRESH
+      (templates and boilerplate the models trained on)
 
     Train pairs that repeat a dev or test sentence (GAZ_REMOVED) are not in any slice.
     """
@@ -181,10 +184,26 @@ class GazetteLoader(DatasetLoader):
             return None
         return self.frozen_path(rules["slice"], int(rules.get("seed", 1))) / f"{rules['slice']}.arrow"
 
+    def novel_indices(self, ds, seed: int = 1) -> list[int]:
+        """Rows of ``ds`` whose sides both differ (after ``norm``) from every L_MAIN/L_ARMS/L_FRESH sentence."""
+        from src.datasets.opus import norm
+
+        seen: set[str] = set()
+        for name in L_SLICES:
+            path = self.frozen_file(slice=name, seed=seed)
+            if not path.exists():
+                raise FileNotFoundError(f"{path} missing: run `python training_pipeline.py freeze L`")
+            with pa.memory_map(str(path)) as f:
+                t = pa.ipc.open_stream(f).read_all()
+            for col in ("mk", "sq"):
+                seen.update(norm(x) for x in t.column(col).to_pylist())
+        return [i for i, (a, b) in enumerate(zip(ds["mk"], ds["sq"], strict=True))
+                if norm(a) not in seen and norm(b) not in seen]
+
     def select(self, ds, **rules: Any):
-        """``slice`` → the frozen L file (``ds`` unused); ``subset`` / ``max_rows`` narrow the result."""
+        """``slice`` → the frozen L file (``ds`` unused); ``subset`` / ``max_rows`` / ``novel_only`` narrow it."""
         if rules.get("novel_only"):
-            raise NotImplementedError("novel_only (GAZ_TEST_NOVEL) is not implemented yet")
+            ds = ds.select(self.novel_indices(ds, int(rules.get("seed", 1))))
         if rules.get("slice"):
             if rules["slice"] not in L_SLICES:
                 raise ValueError(f"slice {rules['slice']!r} not in {list(L_SLICES)}")

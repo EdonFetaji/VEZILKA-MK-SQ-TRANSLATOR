@@ -14,8 +14,8 @@ model:
 
 data:
   mixture:
-    - {name: V_DEF_CTX/verbis,         loader: verbis,         split: train, select: {exclude: V_HOLDOUT}, task: term_definition, directions: both, repeats: 3}
-    - {name: V_DEF_CTX/media_literacy, loader: media_literacy, split: train, select: {exclude: V_HOLDOUT}, task: term_definition, directions: both, repeats: 3}
+    - {name: V_DEF_CTX/verbis,         loader: verbis,         split: train, select: {exclude: V_HOLDOUT, with_definitions: true}, task: term_definition, directions: both, repeats: 3}
+    - {name: V_DEF_CTX/media_literacy, loader: media_literacy, split: train, select: {exclude: V_HOLDOUT, with_definitions: true}, task: term_definition, directions: both, repeats: 3}
 
 training:
   max_steps: 494

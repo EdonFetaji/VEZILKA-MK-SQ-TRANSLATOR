@@ -46,7 +46,10 @@ def main(paths: list[str]) -> int:
                 except Exception:  # noqa: BLE001 (e.g. no kernels for this GPU in this torch build)
                     traceback.print_exc()
             if pred is None:
-                pred = model.predict(data, batch_size=32, gpus=0, progress_bar=False)
+                # comet 2.2.7 sets multiprocessing_context="fork" whenever MPS exists (macOS), which torch
+                # rejects with num_workers=0 (the CPU default); one worker avoids that, elsewhere keep 0.
+                workers = 1 if torch.backends.mps.is_available() else None
+                pred = model.predict(data, batch_size=32, gpus=0, progress_bar=False, num_workers=workers)
             out.write_text(json.dumps({"model": MODEL, "system": float(pred.system_score),
                                        "segments": [float(s) for s in pred.scores], "device": device}))
             print(f"{p}: COMET-22 {pred.system_score:.4f} ({device})")

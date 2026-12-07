@@ -47,15 +47,18 @@ class TranslationTask(TrainTask):
             self._bos = bos if adds else ""
         return self._bos
 
-    def format(self, record: dict[str, Any], direction: Direction) -> dict[str, Any]:
-        """Prompt: TranslateGemma's own chat template (``apply_chat_template``, generation prompt on),
-        never retyped. Completion: the target sentence + ``<end_of_turn>``."""
+    def render(self, messages: list[dict[str, Any]], target: str) -> dict[str, Any]:
+        """Prompt: ``messages`` through the processor's own chat template (``apply_chat_template``,
+        generation prompt on), never retyped. Completion: ``target`` + ``<end_of_turn>`` (the only
+        tokens with loss)."""
         if self.tokenizer is None:
-            raise ValueError("TranslationTask needs the model's processor (its chat template)")
-        prompt = self.tokenizer.apply_chat_template(
-            self.messages(record, direction), tokenize=False, add_generation_prompt=True
-        )
+            raise ValueError(f"{type(self).__name__} needs the model's processor (its chat template)")
+        prompt = self.tokenizer.apply_chat_template(messages, tokenize=False, add_generation_prompt=True)
         bos = self._strip_bos()
         if bos and prompt.startswith(bos):  # exactly one <bos> after TRL tokenizes the string
             prompt = prompt[len(bos):]
-        return {"prompt": prompt, "completion": record[split_direction(direction)[1]] + END_OF_TURN}
+        return {"prompt": prompt, "completion": target + END_OF_TURN}
+
+    def format(self, record: dict[str, Any], direction: Direction) -> dict[str, Any]:
+        """TranslateGemma's native prompt on the source sentence; completion: the target sentence."""
+        return self.render(self.messages(record, direction), record[split_direction(direction)[1]])

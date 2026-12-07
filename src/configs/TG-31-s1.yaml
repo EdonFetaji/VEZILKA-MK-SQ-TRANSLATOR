@@ -13,8 +13,10 @@ model:
   init_from: run:TG-20
 
 data:
+  # L_FRESH budget-matched to TG-33-s1's measured treatment tokens (13,039,158 = 13.039158M, measured
+  # 2026-12-07 with the approved prompt and the real tokenizer): a seeded sample of 79.5% of L_FRESH's 16.41M.
   mixture:
-    - {name: L_FRESH, loader: gazette, split: train, select: {slice: L_FRESH, max_rows: 28161}, task: translation, directions: both}
+    - {name: L_FRESH, loader: gazette, split: train, select: {slice: L_FRESH}, task: translation, directions: both, tokens_m: 13.039158}
 
 training:
   max_steps: 494

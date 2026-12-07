@@ -25,11 +25,18 @@ from typing import Any
 
 log = logging.getLogger("src.eval.decode")
 
-#: Dev sets: name → (loader, split, select rules).
+#: Decoded sets: name → (loader, split, select rules). FLORES_DEV + GAZ_DEV select the RL base; the
+#: rest are only reported.
 SETS: dict[str, tuple[str, str, dict[str, Any]]] = {
     "FLORES_DEV": ("flores", "dev", {}),
     "GAZ_DEV": ("gazette", "validation", {"subset": 1000}),  # the fixed 1,000-segment subset (CSV)
+    "FLORES_DEVTEST": ("flores", "devtest", {}),
+    "NTREX": ("ntrex", "test", {}),
+    "GAZ_TEST": ("gazette", "test", {}),
+    "GAZ_TEST_NOVEL": ("gazette", "test", {"novel_only": True}),
 }
+#: Sets cut from another set's outputs instead of being decoded again: name → parent set.
+DERIVED = {"GAZ_TEST_NOVEL": "GAZ_TEST"}
 DIRECTIONS = ("mk-sq", "sq-mk")
 STOP_TOKENS = ("<eos>", "<end_of_turn>")
 DECODING = {
@@ -58,6 +65,36 @@ def load_rows(name: str, limit: int | None = None) -> list[dict[str, Any]]:
     if limit:
         ds = ds.select(range(min(limit, len(ds))))
     return [{"id": r["doc_id"], "mk": r["mk"], "sq": r["sq"]} for r in ds]
+
+
+def derived_keep(name: str) -> set[int]:
+    """Row indices (``i`` in the parent's outputs) that a derived set keeps."""
+    from src.pipeline.registry import get_loader
+
+    loader_name, split, select = SETS[name]
+    loader = get_loader(loader_name)()
+    ds = loader.load(split)
+    if select.get("novel_only"):
+        return set(loader.novel_indices(ds))
+    raise ValueError(f"no rule to derive {name}")
+
+
+def write_derived(out_dir: Path, name: str) -> dict[str, Any]:
+    """``hyps.<name>.<dir>.jsonl`` from the parent's outputs (no new decode)."""
+    parent, keep, files = DERIVED[name], derived_keep(name), {}
+    for d in DIRECTIONS:
+        src = out_dir / f"hyps.{parent}.{d}.jsonl"
+        if not src.exists():
+            raise FileNotFoundError(f"{src} missing: decode {parent} before {name}")
+        rows = [json.loads(x) for x in src.read_text(encoding="utf-8").splitlines() if x.strip()]
+        rows = [r for r in rows if r["i"] in keep]
+        path = out_dir / f"hyps.{name}.{d}.jsonl"
+        with path.open("w", encoding="utf-8") as f:
+            for r in rows:
+                f.write(json.dumps(r, ensure_ascii=False) + "\n")
+        files[f"{name}.{d}"] = {"file": path.name, "n": len(rows), "derived_from": parent,
+                                "hit_limit": sum(r["hit_limit"] for r in rows)}
+    return files
 
 
 def decode_direction(model: Any, processor: Any, rows: list[dict[str, Any]], direction: str,
@@ -116,6 +153,8 @@ def run(model_path: str, out_dir: Path, sets: list[str], revision: str | None = 
     out_dir.mkdir(parents=True, exist_ok=True)
     files = {}
     for name in sets:
+        if name in DERIVED:
+            continue
         rows = load_rows(name, limit)
         for d in DIRECTIONS:
             res = decode_direction(model, processor, rows, d, batch_size)
@@ -125,6 +164,9 @@ def run(model_path: str, out_dir: Path, sets: list[str], revision: str | None = 
                     f.write(json.dumps(r, ensure_ascii=False) + "\n")
             files[f"{name}.{d}"] = {"file": path.name, "n": len(res),
                                     "hit_limit": sum(r["hit_limit"] for r in res)}
+    for name in sets:
+        if name in DERIVED:
+            files.update(write_derived(out_dir, name))
     meta = {"model": model_path, "revision": revision, "processor": p_path, "processor_revision": p_rev,
             "decoding": DECODING, "batch_size": batch_size, "device": "cuda" if cuda else "cpu",
             "files": files, "seconds": round(time.monotonic() - t0, 1),

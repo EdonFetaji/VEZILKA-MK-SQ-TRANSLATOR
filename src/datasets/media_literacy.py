@@ -2,14 +2,15 @@
 
 from __future__ import annotations
 
-from typing import Any, ClassVar
+from typing import ClassVar
 
 from src.datasets.base import DatasetLoader, RecordKind, concept_key, parquet_batches
+from src.datasets.verbis import LexiconSelect
 from src.pipeline.registry import register_loader
 
 
 @register_loader("media_literacy")
-class MediaLiteracyLoader(DatasetLoader):
+class MediaLiteracyLoader(LexiconSelect, DatasetLoader):
     """Private HF repo ``repo`` holding ``media_literacy.parquet`` (1,081 valid linked entries of
     1,084 stored; needs ``record_id, mk, sq, mk_description, sq_description, quality_flags``).
     Option ``path`` reads a local copy instead.
@@ -24,9 +25,9 @@ class MediaLiteracyLoader(DatasetLoader):
     kind = RecordKind.LEXICAL
     restricted = True  # research only: private HF repo
     splits = ("train",)
-    select_rules: ClassVar[tuple[str, ...]] = ("exclude", "only", "def_labse_floor")
-    repo = "EdonFetaji/media-literacy-vocabulary"  # private; TODO confirm name
-    revision = None  # TODO pin once uploaded
+    select_rules: ClassVar[tuple[str, ...]] = ("exclude", "only", "domains", "def_labse_floor", "with_definitions")
+    repo = "EdonFetaji/media-literacy-vocabulary"  # private
+    revision = "56e12f78eb6ffc3cf98c3cc8026e03754f72740e"
 
     def _read(self, split: str):
         cols = ["record_id", "mk", "sq", "mk_description", "sq_description", "quality_flags"]
@@ -43,6 +44,3 @@ class MediaLiteracyLoader(DatasetLoader):
                 "sq_def": [d or "" for d in col["sq_description"]],
                 "source_id": ["media_literacy"] * len(keep),
             }
-
-    def select(self, ds, **rules: Any):
-        raise NotImplementedError("MediaLiteracyLoader.select")

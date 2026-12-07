@@ -6,9 +6,12 @@ model:
   init_from: run:TG-20      # resolved by the pipeline to TG-20's pinned commit on the hub
 
 data:
-  shared:                   # 24M tokens, same order for a given seed in every arm
+  # Shared stream: shuffled alone with the data seed, the arm's treatment inserted at seeded positions,
+  # so its order is the same in every arm for a seed (manifest: shared_order_sha256). L_ARMS is the
+  # whole frozen slice (36,499 rows); G_REPLAY examples keep their frozen direction (as in TG-20).
+  shared:                   # ~24M tokens, same order for a given seed in every arm
     - {name: L_ARMS,   loader: gazette, split: train, select: {slice: L_ARMS}, task: translation, directions: both}
-    - {name: G_REPLAY, loader: opus,    split: train, select: {tag: G_REPLAY}, task: translation, directions: alternating, tokens_m: 12.0}
+    - {name: G_REPLAY, loader: opus,    split: train, select: {tag: G_REPLAY}, task: translation, directions: frozen, tokens_m: 12.0}
 
 training:
   eval: {select_on: [GAZ_DEV, FLORES_DEV], metric: chrf++, retention: {set: FLORES_DEV, max_drop_vs: TG-20, points: 1.0}}

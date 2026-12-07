@@ -16,8 +16,8 @@ model:
 data:
   # V_DEF_SHUF: TG-33's examples with definitions swapped within a domain
   mixture:
-    - {name: V_DEF_SHUF/verbis, loader: verbis, split: train, select: {exclude: V_HOLDOUT}, task: shuffled_definition, directions: both, repeats: 3}
-    - {name: V_DEF_SHUF/media_literacy, loader: media_literacy, split: train, select: {exclude: V_HOLDOUT}, task: shuffled_definition, directions: both, repeats: 3}
+    - {name: V_DEF_SHUF/verbis, loader: verbis, split: train, select: {exclude: V_HOLDOUT, with_definitions: true}, task: shuffled_definition, directions: both, repeats: 3}
+    - {name: V_DEF_SHUF/media_literacy, loader: media_literacy, split: train, select: {exclude: V_HOLDOUT, with_definitions: true}, task: shuffled_definition, directions: both, repeats: 3}
 
 training:
   max_steps: 494

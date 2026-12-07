@@ -6,9 +6,12 @@
     python training_pipeline.py run TG-10 [--wandb online|offline|disabled] [-- <train.py args>]
     python training_pipeline.py run --next | --all [--priority 1]
     python training_pipeline.py decide TG-35-s1 go|skip  # outcome of an "only if ..." condition
-    python training_pipeline.py eval TG-00|TG-10 [--force] # decode FLORES_DEV (+GAZ_DEV) -> eval/final/scores.json
+    python training_pipeline.py eval TG-00|TG-10 [--force] # decode every eval set -> eval/final/scores.json
     python training_pipeline.py size-check TG-10 [--apply] # TG-10 endpoint from TG-10 vs CD10 (chrF++ bootstrap)
     python training_pipeline.py freeze L                 # Gazette train -> L_MAIN / L_ARMS / L_FRESH (TG-20+)
+    python training_pipeline.py freeze V                 # V_HOLDOUT + definition LaBSE (TG-32..TG-34)
+    python training_pipeline.py eval-all [--force]       # final eval of every model, then select-best
+    python training_pipeline.py select-best              # RL base on FLORES_DEV + GAZ_DEV -> runs/final_selection.json
     python training_pipeline.py select-endpoint TG-10 TG-10-CD10
     python training_pipeline.py push TG-20 [--dry-run] [--replace] [--no-weights]
     python training_pipeline.py status
@@ -88,6 +91,7 @@ def _lex(name: str, loader: str, task: str, select: dict[str, Any], **kw: Any) -
 
 
 _HOLDOUT = {"exclude": "V_HOLDOUT"}
+_WORD = {**_HOLDOUT, "with_definitions": True}  # word arms: the same entries, each with both definitions
 #: ``run_id -> (comment or None, data dict)``. Runs not listed copy another run's data (``COPY_DATA``).
 DATA_TEMPLATES: dict[str, tuple[str | None, dict[str, Any]]] = {
     "TG-21": (
@@ -128,9 +132,9 @@ DATA_TEMPLATES: dict[str, tuple[str | None, dict[str, Any]]] = {
         "V_DEF_SHUF: TG-33's examples with definitions swapped within a domain",
         {
             "mixture": [
-                _lex("V_DEF_SHUF/verbis", "verbis", "shuffled_definition", _HOLDOUT, repeats=3),
+                _lex("V_DEF_SHUF/verbis", "verbis", "shuffled_definition", _WORD, repeats=3),
                 _lex(
-                    "V_DEF_SHUF/media_literacy", "media_literacy", "shuffled_definition", _HOLDOUT, repeats=3
+                    "V_DEF_SHUF/media_literacy", "media_literacy", "shuffled_definition", _WORD, repeats=3
                 ),
             ]
         },
@@ -139,8 +143,8 @@ DATA_TEMPLATES: dict[str, tuple[str | None, dict[str, Any]]] = {
         "V_TERM + W_GEN (MUSE pairs + Goethe phrases), 3x per direction",
         {
             "mixture": [
-                _lex("V_TERM/verbis", "verbis", "term_pair", _HOLDOUT, repeats=3),
-                _lex("V_TERM/media_literacy", "media_literacy", "term_pair", _HOLDOUT, repeats=3),
+                _lex("V_TERM/verbis", "verbis", "term_pair", _WORD, repeats=3),
+                _lex("V_TERM/media_literacy", "media_literacy", "term_pair", _WORD, repeats=3),
                 {
                     "name": "W_GEN/muse",
                     "loader": "muse",
@@ -502,11 +506,15 @@ COMET_PKG = "unbabel-comet==2.2.7"
 BASE_RUN = "TG-00"  # the original TranslateGemma, scored with the same settings (no config: not trained)
 
 
-def decoded_sets(cfg: RunConfig | None) -> list[str]:
-    """CSV ``decoded_eval_sets_metrics``: FLORES_DEV for the general stage, + the GAZ_DEV subset after it."""
-    if cfg is None or str(cfg.plan.get("stage", "")).startswith("general"):
-        return ["FLORES_DEV"]
-    return ["FLORES_DEV", "GAZ_DEV"]
+#: The final evaluation of every model (TG-00 … the arms), in this order; then ``select-best``.
+EVAL_ALL = ("TG-00", "TG-10", "TG-10-CD10", "TG-20", "TG-31-s1", "TG-32-s1", "TG-33-s1", "TG-34-s1")
+ARMS = frozenset(r for r in EVAL_ALL if r.startswith("TG-3"))
+
+
+def decoded_sets(cfg: RunConfig | None = None) -> list[str]:
+    """Every eval set: FLORES_DEV + GAZ_DEV (selection), FLORES_DEVTEST, NTREX, GAZ_TEST and
+    GAZ_TEST_NOVEL (cut from GAZ_TEST's outputs, report only)."""
+    return ["FLORES_DEV", "GAZ_DEV", "FLORES_DEVTEST", "NTREX", "GAZ_TEST", "GAZ_TEST_NOVEL"]
 
 
 def _git_sha() -> str | None:
@@ -542,8 +550,8 @@ def evaluate_model(run_id: str, model: str, revision: str | None, out: Path, set
     hyps = sorted(str(p) for p in out.glob("hyps.*.jsonl"))
     if shutil.which("uv"):
         ccmd = ["uv", "run", "--isolated", "--no-project", "--python", "3.12", "--with", COMET_PKG,
-                "python", str(ROOT / "src" / "eval" / "comet_score.py"), *hyps]
-        print("$ " + " ".join(ccmd[:9]) + " ...")
+                "--with", "setuptools<81", "python", str(ROOT / "src" / "eval" / "comet_score.py"), *hyps]
+        print("$ " + " ".join(ccmd[:11]) + " ...")
         if subprocess.run(ccmd, cwd=ROOT, check=False).returncode != 0:
             print(f"WARNING {run_id}: COMET failed (see *.comet.json); other metrics still written")
     else:
@@ -555,7 +563,16 @@ def evaluate_model(run_id: str, model: str, revision: str | None, out: Path, set
     except Exception as e:  # noqa: BLE001 (wrong-language rate is then reported as unavailable)
         print(f"WARNING OpenLID unavailable ({type(e).__name__}: {e}); wrong-language rate skipped")
         lid = None
-    scores = report.score_dir(out, lid)
+    try:
+        from src.eval.terms import load_lexicon
+
+        lexicon = load_lexicon()
+    except Exception as e:  # noqa: BLE001 (term success is then reported as unavailable)
+        print(f"WARNING lexicon unavailable ({type(e).__name__}); term success skipped")
+        lexicon = None
+    from src.eval.metrics import N_BOOT_REPORT
+
+    scores = report.score_dir(out, lid, n_boot=N_BOOT_REPORT, lexicon=lexicon)
     decode_meta = hub._read_json(out / "decode.json")
     scores = {"run_id": run_id, "point": out.name, "model": model, "revision": revision, "step": step,
               "decoding": decode_meta.get("decoding"), "decode_seconds": decode_meta.get("seconds"),
@@ -588,12 +605,69 @@ def cmd_eval(args: argparse.Namespace) -> int:
     if args.run == BASE_RUN:
         model, rev = base_model()
         out = hub.RUNS_DIR / BASE_RUN / "eval" / args.point
-        sets = args.sets or ["FLORES_DEV"]
+        sets = args.sets or decoded_sets()
         return 0 if evaluate_model(BASE_RUN, model, rev, out, sets, args.force) else 1
     configs = load_all()
     if args.run not in configs:
         raise SystemExit(f"unknown run {args.run} (or {BASE_RUN} for the original TranslateGemma)")
     return 0 if evaluate(configs[args.run], args.point, args.force) else 1
+
+
+def eval_dir(rid: str) -> Path:
+    return hub.RUNS_DIR / rid / "eval" / "final"
+
+
+def cmd_eval_all(args: argparse.Namespace) -> int:
+    """``eval`` over ``EVAL_ALL`` in order (a model is redone if its scores lack a set, or with --force),
+    then ``select-best``."""
+    failed = []
+    for rid in EVAL_ALL:
+        have = set(hub._read_json(eval_dir(rid) / "scores.json").get("sets", {}))
+        need = {f"{s}.{d}" for s in decoded_sets() for d in ("mk-sq", "sq-mk")}
+        if not args.force and need <= have:
+            print(f"{rid}: all eval sets already scored ({eval_dir(rid)})")
+            continue
+        print(f"== eval {rid}")
+        ns = argparse.Namespace(run=rid, point="final", sets=None, force=True)
+        if cmd_eval(ns) != 0:
+            failed.append(rid)
+    if failed:
+        print(f"WARNING eval failed for {failed}; selecting among the rest")
+    return cmd_select_best(argparse.Namespace())
+
+
+def cmd_select_best(args: argparse.Namespace) -> int:
+    """Rank every scored model on dev only and write ``runs/final_selection.json`` (rule in ``src/eval/report.py``)."""
+    from src.eval import report
+    from src.eval.metrics import N_BOOT_REPORT
+
+    dirs = {rid: eval_dir(rid) for rid in EVAL_ALL if (eval_dir(rid) / "scores.json").exists()}
+    absent = [rid for rid in EVAL_ALL if rid not in dirs]
+    if absent:
+        print(f"note: not scored, left out: {absent}")
+    res = report.select_best(dirs, set(ARMS), n_boot=N_BOOT_REPORT)
+    res["scores"] = {rid: report.flat(hub._read_json(d / "scores.json")) for rid, d in dirs.items()}
+    res["terms"] = {rid: hub._read_json(d / "scores.json").get("terms", {}) for rid, d in dirs.items()}
+    res["created"] = datetime.now(UTC).isoformat(timespec="seconds")
+    out = hub.RUNS_DIR / "final_selection.json"
+    out.write_text(json.dumps(res, indent=2) + "\n")
+    cols = ("chrf++", "bleu", "comet22", "copy_rate", "wrong_lang_rate", "len_drift", "number_fidelity",
+            "negation_agree")
+    print(f"{'model':<12} {'set':<24} " + " ".join(f"{c[:10]:>10}" for c in cols))
+    for rid, flat in res["scores"].items():
+        for key, m in sorted(flat.items()):
+            print(f"{rid:<12} {key:<24} " + " ".join(f"{m[c]:>10.4g}" if c in m else f"{'-':>10}" for c in cols))
+    for rid, t in res["terms"].items():
+        for key, v in sorted(t.items()):
+            print(f"{rid:<12} {key:<36} TSR_all {v['tsr_all']}  TSR_refconf {v['tsr_refconf']}  "
+                  f"(occurrences {v['occurrences']}, refconf {v['refconf_occurrences']})")
+    print(f"\n{'model':<12} {'dev chrF++':>10} {'dev COMET':>10}  retention")
+    for rid in res["ranking"]:
+        m = res["models"][rid]
+        ret = "-" if m["retention"] is None else ("ok" if m["retention"]["ok"] else "FAIL")
+        print(f"{rid:<12} {m['chrf++']:>10.4g} {m['comet22'] if m['comet22'] is not None else '-':>10}  {ret}")
+    print(f"selected RL base: {res['selected']} ({res['rule']}); wrote {out}")
+    return 0
 
 
 def cmd_size_check(args: argparse.Namespace) -> int:
@@ -670,7 +744,7 @@ def preflight(
         f = loader.frozen_file(**e.select) if hasattr(loader, "frozen_file") else None
         if f is not None:
             if not f.exists():
-                tag = "L" if e.loader == "gazette" else "G"
+                tag = {"gazette": "L", "opus": "G"}.get(e.loader, "V")
                 raise hub.HubError(f"{e.name}: {f.name} not frozen ({f}); run "
                                    f"`python training_pipeline.py freeze {tag}` first")
             print(f"  frozen {e.name}: {f}")
@@ -742,9 +816,21 @@ def cmd_run(args: argparse.Namespace) -> int:
 
 
 def cmd_freeze(args: argparse.Namespace) -> int:
-    """TG-D0 for one tag: G (TG-10, its branches, G_REPLAY) or L (Gazette train -> L_MAIN/L_ARMS/L_FRESH)."""
+    """TG-D0 for one tag: G (TG-10, its branches, G_REPLAY), L (Gazette train -> L_MAIN/L_ARMS/L_FRESH)
+    or V (V_HOLDOUT + definition LaBSE for VERBIS and media literacy; prints counts only)."""
     from src.datasets.opus import freeze_g
     from src.pipeline import registry
+
+    if args.tag == "V":
+        from src.datasets.verbis import V_SOURCES, freeze_v
+
+        out = freeze_v({n: registry.get_loader(n)() for n in V_SOURCES}, seed=args.seed,
+                       batch_size=args.batch_size, force=args.force)
+        side = json.loads((out / "V.json").read_text())
+        print(json.dumps({k: side[k] for k in ("seed", "share", "concepts", "held_out_concepts")}, indent=2))
+        for name, st in side["sources"].items():
+            print(f"  {name}: {st}")
+        return 0
 
     if args.tag == "L":
         from src.datasets.gazette import freeze_l
@@ -941,7 +1027,7 @@ def main(argv: list[str] | None = None) -> int:
     p.set_defaults(fn=cmd_run)
 
     p = sub.add_parser("freeze", help="TG-D0: freeze a dataset tag (G: LaBSE, select, shuffle; L: Gazette train split)")
-    p.add_argument("tag", choices=("G", "L"))
+    p.add_argument("tag", choices=("G", "L", "V"))
     p.add_argument("--seed", type=int, default=1, help="selection / direction / shuffle seed (CSV: 1)")
     p.add_argument("--batch-size", type=int, default=512, help="LaBSE encode batch size")
     p.add_argument("--allow-missing-eval", action="store_true",
@@ -955,6 +1041,14 @@ def main(argv: list[str] | None = None) -> int:
     p.add_argument("--sets", nargs="+", default=None, help="TG-00 only (default FLORES_DEV)")
     p.add_argument("--force", action="store_true", help="rescore even if scores.json exists")
     p.set_defaults(fn=cmd_eval)
+
+    p = sub.add_parser("eval-all", help="final eval of every model (TG-00 .. TG-34-s1), then select-best")
+    p.add_argument("--force", action="store_true",
+                   help="re-evaluate every model (default: only those missing an eval set)")
+    p.set_defaults(fn=cmd_eval_all)
+
+    p = sub.add_parser("select-best", help="pick the RL base on dev (FLORES_DEV + GAZ_DEV) -> runs/final_selection.json")
+    p.set_defaults(fn=cmd_select_best)
 
     p = sub.add_parser("size-check", help="pick the TG-10 endpoint from the decoded FLORES_DEV outputs")
     p.add_argument("run", nargs="?", default="TG-10")
