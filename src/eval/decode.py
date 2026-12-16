@@ -116,13 +116,27 @@ def decode_direction(model: Any, processor: Any, rows: list[dict[str, Any]], dir
     order = sorted(range(len(rows)), key=lambda i: -src_tokens[i])
     out: list[dict[str, Any] | None] = [None] * len(rows)
     device = next(model.parameters()).device
-    for b in range(0, len(order), batch_size):
-        ids = order[b : b + batch_size]
+    # batches, longest first; one that runs out of GPU memory is split in half and retried
+    queue = [order[b : b + batch_size] for b in range(0, len(order), batch_size)]
+    done = 0
+    while queue:
+        ids = queue.pop(0)
         enc = tok([prompts[i] for i in ids], return_tensors="pt", padding=True).to(device)
         limits = [max_new_tokens(src_tokens[i]) for i in ids]
-        with torch.no_grad():
-            gen = model.generate(**enc, max_new_tokens=max(limits), do_sample=False, top_p=None, top_k=None,
-                                 eos_token_id=sorted(stop), pad_token_id=tok.pad_token_id)
+        try:
+            with torch.no_grad():
+                gen = model.generate(**enc, max_new_tokens=max(limits), do_sample=False, top_p=None,
+                                     top_k=None, eos_token_id=sorted(stop), pad_token_id=tok.pad_token_id)
+        except torch.OutOfMemoryError:
+            if len(ids) == 1:
+                raise
+            del enc
+            torch.cuda.empty_cache()
+            half = len(ids) // 2
+            log.warning("%s: out of GPU memory at batch %d; retrying as %d + %d", direction, len(ids), half,
+                        len(ids) - half)
+            queue[:0] = [ids[:half], ids[half:]]
+            continue
         gen = gen[:, enc["input_ids"].shape[1] :].tolist()
         for i, g, lim in zip(ids, gen, limits, strict=True):
             cut = next((k for k, t in enumerate(g) if t in stop), len(g))
@@ -131,7 +145,8 @@ def decode_direction(model: Any, processor: Any, rows: list[dict[str, Any]], dir
             out[i] = {"i": i, "id": rows[i]["id"], "src": rows[i][src_lang], "ref": rows[i][tgt_lang],
                       "hyp": tok.decode(g, skip_special_tokens=True).strip(), "src_tokens": src_tokens[i],
                       "hyp_tokens": len(g), "hit_limit": hit}
-        log.info("%s: %d/%d", direction, min(b + batch_size, len(order)), len(order))
+        done += len(ids)
+        log.info("%s: %d/%d", direction, done, len(order))
     return out  # type: ignore[return-value]
 
 

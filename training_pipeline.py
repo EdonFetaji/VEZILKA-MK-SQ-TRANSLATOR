@@ -528,7 +528,8 @@ def base_model() -> tuple[str, str | None]:
 
 
 def evaluate_model(run_id: str, model: str, revision: str | None, out: Path, sets: list[str],
-                   force: bool = False, step: int | None = None, redo: bool = False) -> dict[str, Any] | None:
+                   force: bool = False, step: int | None = None, redo: bool = False,
+                   batch_size: int | None = None) -> dict[str, Any] | None:
     """Decode (subprocess) → COMET (isolated env) → metrics → ``out/scores.json``. Never raises.
 
     ``force`` rescores even if ``scores.json`` exists; sets already decoded in ``out`` are kept unless
@@ -548,6 +549,8 @@ def evaluate_model(run_id: str, model: str, revision: str | None, out: Path, set
         cmd += ["--processor-revision", proc_rev]
     if redo:
         cmd += ["--redo"]
+    if batch_size:
+        cmd += ["--batch-size", str(batch_size)]
     print("$ " + " ".join(cmd))
     if subprocess.run(cmd, cwd=ROOT, check=False).returncode != 0:
         print(f"ERROR {run_id}: decoding failed; no scores written")
@@ -590,7 +593,8 @@ def evaluate_model(run_id: str, model: str, revision: str | None, out: Path, set
     return scores
 
 
-def evaluate(cfg: RunConfig, point: str = "final", force: bool = False, redo: bool = False) -> dict[str, Any] | None:
+def evaluate(cfg: RunConfig, point: str = "final", force: bool = False, redo: bool = False,
+             batch_size: int | None = None) -> dict[str, Any] | None:
     """Score a finished run's ``model/`` on its decoded dev sets; log the summary to its W&B run."""
     from src.eval import report
 
@@ -601,7 +605,7 @@ def evaluate(cfg: RunConfig, point: str = "final", force: bool = False, redo: bo
         return None
     step = hub._read_json(rd / "status.json").get("step")
     scores = evaluate_model(cfg.run_id, str(model), None, rd / "eval" / point, decoded_sets(cfg), force, step,
-                            redo)
+                            redo, batch_size)
     if scores and tracking.log_eval(cfg, rd, point, report.flat(scores), step):
         print(f"  wandb: logged eval/{point}")
     return scores
@@ -612,12 +616,13 @@ def cmd_eval(args: argparse.Namespace) -> int:
         model, rev = base_model()
         out = hub.RUNS_DIR / BASE_RUN / "eval" / args.point
         sets = args.sets or decoded_sets()
-        return 0 if evaluate_model(BASE_RUN, model, rev, out, sets, args.force,
-                                   redo=getattr(args, "redo", False)) else 1
+        return 0 if evaluate_model(BASE_RUN, model, rev, out, sets, args.force, redo=getattr(args, "redo", False),
+                                   batch_size=getattr(args, "batch_size", None)) else 1
     configs = load_all()
     if args.run not in configs:
         raise SystemExit(f"unknown run {args.run} (or {BASE_RUN} for the original TranslateGemma)")
-    return 0 if evaluate(configs[args.run], args.point, args.force, getattr(args, "redo", False)) else 1
+    return 0 if evaluate(configs[args.run], args.point, args.force, getattr(args, "redo", False),
+                         getattr(args, "batch_size", None)) else 1
 
 
 def eval_dir(rid: str) -> Path:
@@ -674,7 +679,8 @@ def cmd_eval_all(args: argparse.Namespace) -> int:
             print(f"{rid}: all eval sets already scored ({eval_dir(rid)})")
             continue
         print(f"== eval {rid}")
-        ns = argparse.Namespace(run=rid, point="final", sets=None, force=True, redo=args.force)
+        ns = argparse.Namespace(run=rid, point="final", sets=None, force=True, redo=args.force,
+                                batch_size=args.batch_size)
         if cmd_eval(ns) != 0:
             failed.append(rid)
     if failed:
@@ -1090,11 +1096,14 @@ def main(argv: list[str] | None = None) -> int:
     p.add_argument("--sets", nargs="+", default=None, help="TG-00 only (default FLORES_DEV)")
     p.add_argument("--force", action="store_true", help="rescore even if scores.json exists")
     p.add_argument("--redo", action="store_true", help="decode every set again (default: keep sets already decoded)")
+    p.add_argument("--batch-size", type=int, default=None, help="decode batch size (default: decode.py's, 32)")
     p.set_defaults(fn=cmd_eval)
 
     p = sub.add_parser("eval-all", help="final eval of every model (TG-00 .. TG-34-s1), then select-best")
     p.add_argument("--force", action="store_true",
                    help="decode and rescore every model from scratch (default: only the missing sets)")
+    p.add_argument("--batch-size", type=int, default=128,
+                   help="decode batch size; a batch that runs out of GPU memory is halved and retried (default 128)")
     p.add_argument("--no-publish", action="store_true",
                    help="do not upload the eval results to the HF repos the models were pushed to")
     p.set_defaults(fn=cmd_eval_all)
