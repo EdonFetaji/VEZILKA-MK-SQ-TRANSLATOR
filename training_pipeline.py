@@ -10,7 +10,7 @@
     python training_pipeline.py size-check TG-10 [--apply] # TG-10 endpoint from TG-10 vs CD10 (chrF++ bootstrap)
     python training_pipeline.py freeze L                 # Gazette train -> L_MAIN / L_ARMS / L_FRESH (TG-20+)
     python training_pipeline.py freeze V                 # V_HOLDOUT + definition LaBSE (TG-32..TG-34)
-    python training_pipeline.py eval-all [--force]       # final eval of every model, then select-best
+    python training_pipeline.py eval-all [--force] [--no-publish]  # final eval of every model, select-best, publish to HF
     python training_pipeline.py select-best              # RL base on FLORES_DEV + GAZ_DEV -> runs/final_selection.json
     python training_pipeline.py select-endpoint TG-10 TG-10-CD10
     python training_pipeline.py push TG-20 [--dry-run] [--replace] [--no-weights]
@@ -624,10 +624,48 @@ def eval_dir(rid: str) -> Path:
     return hub.RUNS_DIR / rid / "eval" / "final"
 
 
+def publish_eval(rids: tuple[str, ...] = EVAL_ALL) -> list[str]:
+    """Upload each scored model's ``eval/final/`` to ``<folder>/eval/final/`` in the HF repo it was pushed to
+    (``runs/pipeline_state.json``; TG-00 goes to the public repo), and ``final_selection.json`` to the public
+    repo's root. Adds files only: no folder delete, no history squash, no weights. Returns the models not
+    published."""
+    from huggingface_hub import HfApi
+
+    api, state, skipped = HfApi(), hub.load_state(), []
+    for rid in rids:
+        d = eval_dir(rid)
+        if not (d / "scores.json").exists():
+            skipped.append(rid)
+            continue
+        r = state.get("runs", {}).get(rid, {})
+        repo, folder = (hub.PUBLIC_REPO, BASE_RUN) if rid == BASE_RUN else (r.get("repo"), r.get("folder", rid))
+        if not repo:
+            print(f"WARNING publish {rid}: never pushed (no repo in pipeline_state.json); eval not published")
+            skipped.append(rid)
+            continue
+        try:
+            api.upload_folder(repo_id=repo, repo_type="model", folder_path=str(d), path_in_repo=f"{folder}/eval/final",
+                              ignore_patterns=["partial.*"], commit_message=f"Eval: {rid} eval/final")
+            print(f"published {rid} -> {repo}/{folder}/eval/final/")
+        except Exception as e:  # noqa: BLE001 (offline / no token: the local results stay)
+            print(f"WARNING publish {rid} failed ({type(e).__name__}: {e})")
+            skipped.append(rid)
+    sel = hub.RUNS_DIR / "final_selection.json"
+    if sel.exists():
+        try:
+            api.upload_file(path_or_fileobj=str(sel), path_in_repo="final_selection.json", repo_id=hub.PUBLIC_REPO,
+                            repo_type="model", commit_message="Eval: final_selection.json")
+            print(f"published final_selection.json -> {hub.PUBLIC_REPO}")
+        except Exception as e:  # noqa: BLE001
+            print(f"WARNING publish final_selection.json failed ({type(e).__name__}: {e})")
+    return skipped
+
+
 def cmd_eval_all(args: argparse.Namespace) -> int:
     """``eval`` over ``EVAL_ALL`` in order, then ``select-best``. A model whose scores lack a set is
     rescored, decoding only the sets missing from its ``eval/final`` (those already decoded are kept);
-    ``--force`` decodes and rescores every model from scratch."""
+    ``--force`` decodes and rescores every model from scratch. Then every result is published to the HF
+    repo the model was pushed to (``publish_eval``; ``--no-publish`` to skip)."""
     failed = []
     for rid in EVAL_ALL:
         have = set(hub._read_json(eval_dir(rid) / "scores.json").get("sets", {}))
@@ -641,7 +679,10 @@ def cmd_eval_all(args: argparse.Namespace) -> int:
             failed.append(rid)
     if failed:
         print(f"WARNING eval failed for {failed}; selecting among the rest")
-    return cmd_select_best(argparse.Namespace())
+    rc = cmd_select_best(argparse.Namespace())
+    if not getattr(args, "no_publish", False):
+        publish_eval()
+    return rc
 
 
 def cmd_select_best(args: argparse.Namespace) -> int:
@@ -1054,6 +1095,8 @@ def main(argv: list[str] | None = None) -> int:
     p = sub.add_parser("eval-all", help="final eval of every model (TG-00 .. TG-34-s1), then select-best")
     p.add_argument("--force", action="store_true",
                    help="decode and rescore every model from scratch (default: only the missing sets)")
+    p.add_argument("--no-publish", action="store_true",
+                   help="do not upload the eval results to the HF repos the models were pushed to")
     p.set_defaults(fn=cmd_eval_all)
 
     p = sub.add_parser("select-best", help="pick the RL base on dev (FLORES_DEV + GAZ_DEV) -> runs/final_selection.json")
