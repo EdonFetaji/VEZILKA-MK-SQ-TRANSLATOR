@@ -4,6 +4,8 @@
 
 Writes ``hyps.<SET>.<dir>.jsonl`` (``i, id, src, ref, hyp, src_tokens, hyp_tokens, hit_limit``) and
 ``decode.json`` (model, decoding settings, timings). Runs in its own process so the GPU is free afterwards.
+A set whose ``hyps`` files already exist for both directions is kept, not decoded again (``--redo`` to
+decode it anyway); ``decode.json`` then adds the new sets to the ones listed before.
 
 The prompt is exactly the training prompt (:meth:`TranslationTask.format`, rendered by the base
 TranslateGemma processor). Decoding follows the CSV ``eval_decoding``: greedy, bf16, the same prompt as
@@ -133,9 +135,31 @@ def decode_direction(model: Any, processor: Any, rows: list[dict[str, Any]], dir
     return out  # type: ignore[return-value]
 
 
+def decoded(out_dir: Path, name: str) -> bool:
+    """Both directions of ``name`` are already in ``out_dir`` (non-empty ``hyps`` files)."""
+    return all((f := out_dir / f"hyps.{name}.{d}.jsonl").exists() and f.stat().st_size > 0 for d in DIRECTIONS)
+
+
 def run(model_path: str, out_dir: Path, sets: list[str], revision: str | None = None,
         processor_from: str | None = None, processor_revision: str | None = None, batch_size: int = 32,
-        limit: int | None = None) -> dict[str, Any]:
+        limit: int | None = None, redo: bool = False) -> dict[str, Any]:
+    out_dir = Path(out_dir)
+    prev_f = out_dir / "decode.json"
+    prev = json.loads(prev_f.read_text()) if prev_f.exists() else {}
+    todo = [n for n in sets if n not in DERIVED and (redo or not decoded(out_dir, n))]
+    kept = [n for n in sets if n not in DERIVED and n not in todo]
+    if kept:
+        log.info("already decoded, kept (--redo to decode again): %s", kept)
+    if not todo:
+        log.info("nothing to decode in %s", out_dir)
+        files = dict(prev.get("files", {}))
+        for name in sets:
+            if name in DERIVED:
+                files.update(write_derived(out_dir, name))
+        meta = {**prev, "files": files} if prev else {"model": model_path, "revision": revision,
+                                                       "decoding": DECODING, "files": files}
+        prev_f.write_text(json.dumps(meta, indent=2) + "\n")
+        return meta
     import torch
     from transformers import AutoModelForImageTextToText, AutoProcessor, AutoTokenizer
 
@@ -151,10 +175,8 @@ def run(model_path: str, out_dir: Path, sets: list[str], revision: str | None = 
     except (OSError, ValueError, TypeError):
         processor = AutoTokenizer.from_pretrained(p_path, revision=p_rev or None)
     out_dir.mkdir(parents=True, exist_ok=True)
-    files = {}
-    for name in sets:
-        if name in DERIVED:
-            continue
+    files = dict(prev.get("files", {})) if prev.get("model") == model_path else {}
+    for name in todo:
         rows = load_rows(name, limit)
         for d in DIRECTIONS:
             res = decode_direction(model, processor, rows, d, batch_size)
@@ -169,8 +191,10 @@ def run(model_path: str, out_dir: Path, sets: list[str], revision: str | None = 
             files.update(write_derived(out_dir, name))
     meta = {"model": model_path, "revision": revision, "processor": p_path, "processor_revision": p_rev,
             "decoding": DECODING, "batch_size": batch_size, "device": "cuda" if cuda else "cpu",
-            "files": files, "seconds": round(time.monotonic() - t0, 1),
+            "files": files, "seconds": round(time.monotonic() - t0, 1), "decoded_now": todo,
             "created": datetime.now(UTC).isoformat(timespec="seconds")}
+    if prev.get("seconds") is not None and prev.get("model") == model_path:
+        meta["seconds_before"] = prev.get("seconds", 0) + prev.get("seconds_before", 0)
     (out_dir / "decode.json").write_text(json.dumps(meta, indent=2) + "\n")
     return meta
 
@@ -185,10 +209,11 @@ def main(argv: list[str] | None = None) -> int:
     ap.add_argument("--out", required=True)
     ap.add_argument("--batch-size", type=int, default=32)
     ap.add_argument("--limit", type=int, default=None, help="first N rows per set (smoke tests)")
+    ap.add_argument("--redo", action="store_true", help="decode every set again, even if its outputs exist")
     args = ap.parse_args(argv)
     logging.basicConfig(level=logging.INFO, format="%(asctime)s %(levelname)s %(name)s: %(message)s")
     meta = run(args.model, Path(args.out), args.sets, args.revision, args.processor_from,
-               args.processor_revision, args.batch_size, args.limit)
+               args.processor_revision, args.batch_size, args.limit, args.redo)
     print(json.dumps(meta["files"]))
     return 0
 

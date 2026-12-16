@@ -528,8 +528,11 @@ def base_model() -> tuple[str, str | None]:
 
 
 def evaluate_model(run_id: str, model: str, revision: str | None, out: Path, sets: list[str],
-                   force: bool = False, step: int | None = None) -> dict[str, Any] | None:
-    """Decode (subprocess) → COMET (isolated env) → metrics → ``out/scores.json``. Never raises."""
+                   force: bool = False, step: int | None = None, redo: bool = False) -> dict[str, Any] | None:
+    """Decode (subprocess) → COMET (isolated env) → metrics → ``out/scores.json``. Never raises.
+
+    ``force`` rescores even if ``scores.json`` exists; sets already decoded in ``out`` are kept unless
+    ``redo`` (then every set is decoded again)."""
     from src.eval import report
 
     scores_f = out / "scores.json"
@@ -543,6 +546,8 @@ def evaluate_model(run_id: str, model: str, revision: str | None, out: Path, set
         cmd += ["--revision", revision]
     if proc_rev:
         cmd += ["--processor-revision", proc_rev]
+    if redo:
+        cmd += ["--redo"]
     print("$ " + " ".join(cmd))
     if subprocess.run(cmd, cwd=ROOT, check=False).returncode != 0:
         print(f"ERROR {run_id}: decoding failed; no scores written")
@@ -585,7 +590,7 @@ def evaluate_model(run_id: str, model: str, revision: str | None, out: Path, set
     return scores
 
 
-def evaluate(cfg: RunConfig, point: str = "final", force: bool = False) -> dict[str, Any] | None:
+def evaluate(cfg: RunConfig, point: str = "final", force: bool = False, redo: bool = False) -> dict[str, Any] | None:
     """Score a finished run's ``model/`` on its decoded dev sets; log the summary to its W&B run."""
     from src.eval import report
 
@@ -595,7 +600,8 @@ def evaluate(cfg: RunConfig, point: str = "final", force: bool = False) -> dict[
         print(f"WARNING evaluate({cfg.run_id}): no {model}; nothing to score")
         return None
     step = hub._read_json(rd / "status.json").get("step")
-    scores = evaluate_model(cfg.run_id, str(model), None, rd / "eval" / point, decoded_sets(cfg), force, step)
+    scores = evaluate_model(cfg.run_id, str(model), None, rd / "eval" / point, decoded_sets(cfg), force, step,
+                            redo)
     if scores and tracking.log_eval(cfg, rd, point, report.flat(scores), step):
         print(f"  wandb: logged eval/{point}")
     return scores
@@ -606,11 +612,12 @@ def cmd_eval(args: argparse.Namespace) -> int:
         model, rev = base_model()
         out = hub.RUNS_DIR / BASE_RUN / "eval" / args.point
         sets = args.sets or decoded_sets()
-        return 0 if evaluate_model(BASE_RUN, model, rev, out, sets, args.force) else 1
+        return 0 if evaluate_model(BASE_RUN, model, rev, out, sets, args.force,
+                                   redo=getattr(args, "redo", False)) else 1
     configs = load_all()
     if args.run not in configs:
         raise SystemExit(f"unknown run {args.run} (or {BASE_RUN} for the original TranslateGemma)")
-    return 0 if evaluate(configs[args.run], args.point, args.force) else 1
+    return 0 if evaluate(configs[args.run], args.point, args.force, getattr(args, "redo", False)) else 1
 
 
 def eval_dir(rid: str) -> Path:
@@ -618,8 +625,9 @@ def eval_dir(rid: str) -> Path:
 
 
 def cmd_eval_all(args: argparse.Namespace) -> int:
-    """``eval`` over ``EVAL_ALL`` in order (a model is redone if its scores lack a set, or with --force),
-    then ``select-best``."""
+    """``eval`` over ``EVAL_ALL`` in order, then ``select-best``. A model whose scores lack a set is
+    rescored, decoding only the sets missing from its ``eval/final`` (those already decoded are kept);
+    ``--force`` decodes and rescores every model from scratch."""
     failed = []
     for rid in EVAL_ALL:
         have = set(hub._read_json(eval_dir(rid) / "scores.json").get("sets", {}))
@@ -628,7 +636,7 @@ def cmd_eval_all(args: argparse.Namespace) -> int:
             print(f"{rid}: all eval sets already scored ({eval_dir(rid)})")
             continue
         print(f"== eval {rid}")
-        ns = argparse.Namespace(run=rid, point="final", sets=None, force=True)
+        ns = argparse.Namespace(run=rid, point="final", sets=None, force=True, redo=args.force)
         if cmd_eval(ns) != 0:
             failed.append(rid)
     if failed:
@@ -1040,11 +1048,12 @@ def main(argv: list[str] | None = None) -> int:
     p.add_argument("--point", default="final")
     p.add_argument("--sets", nargs="+", default=None, help="TG-00 only (default FLORES_DEV)")
     p.add_argument("--force", action="store_true", help="rescore even if scores.json exists")
+    p.add_argument("--redo", action="store_true", help="decode every set again (default: keep sets already decoded)")
     p.set_defaults(fn=cmd_eval)
 
     p = sub.add_parser("eval-all", help="final eval of every model (TG-00 .. TG-34-s1), then select-best")
     p.add_argument("--force", action="store_true",
-                   help="re-evaluate every model (default: only those missing an eval set)")
+                   help="decode and rescore every model from scratch (default: only the missing sets)")
     p.set_defaults(fn=cmd_eval_all)
 
     p = sub.add_parser("select-best", help="pick the RL base on dev (FLORES_DEV + GAZ_DEV) -> runs/final_selection.json")

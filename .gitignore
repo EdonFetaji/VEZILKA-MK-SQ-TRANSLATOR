@@ -40,6 +40,9 @@ tokenized/
 .DS_Store
 .ruff_cache/
 
+# ── graphify knowledge graph (local, regenerated with /graphify) ──
+graphify-out/
+
 # ── Loader disk cache (src/datasets): arrow files + sidecars ──
 data/cache/
 

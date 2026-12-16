@@ -1,0 +1,297 @@
+<!doctype html><html lang='en'><head><meta charset='utf-8'><meta name='viewport' content='width=device-width,initial-scale=1'><title>MK↔SQ TranslateGemma — results</title><style>
+:root{--bg:#f9f9f7;--card:#fcfcfb;--ink:#0b0b0b;--ink2:#52514e;--mut:#898781;--grid:#e1e0d9;--base:#c3c2b7;
+--top:#e8f0fb;--best:#eef7f1;--s1:#2a78d6;--s2:#eb6834;--s3:#1baf7a;--s4:#eda100;--s5:#e87ba4;--s6:#008300;--s7:#6250d6;--s8:#898781}
+@media (prefers-color-scheme:dark){:root{--bg:#0d0d0d;--card:#1a1a19;--ink:#f0efec;--ink2:#c3c2b7;--mut:#898781;
+--grid:#2c2c2a;--base:#383835;--top:#16263b;--best:#15291d;--s1:#3987e5;--s2:#d95926;--s3:#199e70;--s4:#c98500;--s5:#d55181;--s6:#0ca30c;--s7:#9085e9}}
+*{box-sizing:border-box}body{margin:0;background:var(--bg);color:var(--ink);font:14px/1.5 system-ui,-apple-system,"Segoe UI",sans-serif}
+main{max-width:1180px;margin:0 auto;padding:32px 24px 64px}h1{font-size:24px;margin:0 0 4px}h2{font-size:18px;margin:40px 0 4px}
+h3{font-size:14px;margin:20px 0 6px;color:var(--ink2)}p.lead{color:var(--ink2);margin:0 0 8px}.mut{color:var(--mut);font-weight:400}
+section{background:var(--card);border:1px solid var(--grid);border-radius:10px;padding:16px 18px;margin-top:12px;overflow-x:auto}
+table{border-collapse:collapse;width:100%;font-variant-numeric:tabular-nums}th,td{padding:6px 10px;border-bottom:1px solid var(--grid);text-align:left;white-space:nowrap}
+th{font-weight:600;color:var(--ink2);font-size:12px}th.grp{text-align:center;border-bottom:1px solid var(--base)}.n{text-align:right}
+td.top{background:var(--top);font-weight:600}tr.best td{background:var(--best);font-weight:600}
+.sw{display:inline-block;width:10px;height:10px;border-radius:3px;margin-right:7px;vertical-align:0}
+.callout{border-left:3px solid var(--s1);padding:10px 14px;background:var(--card);border-radius:0 8px 8px 0;margin-top:14px}
+figure{margin:8px 0 18px}figcaption{margin-bottom:6px}.legend{margin-top:4px}.lg{margin-right:16px;color:var(--ink2);font-size:12px}
+svg{width:100%;height:auto;display:block}svg text{fill:var(--ink2);font-size:11px}svg .ax{fill:var(--mut)}
+svg .grid{stroke:var(--grid);stroke-width:1}svg .zero{stroke:var(--base);stroke-width:1.5}svg .sep{stroke:var(--grid);stroke-dasharray:2 3}
+svg .hit{fill:transparent}svg .dot{stroke:var(--card);stroke-width:2}svg .pt:hover .dot{r:6}
+code{font-size:12px;background:var(--grid);padding:1px 4px;border-radius:4px}ul{margin:6px 0;padding-left:20px}li{margin:4px 0}
+</style></head><body><main>
+<h1>MK↔SQ TranslateGemma — evaluation results</h1>
+<p class='lead'>6 models with <code>eval/final/scores.json</code> on the Hub · generated 2026-12-11 13:39 UTC · greedy decoding, native TranslateGemma prompt · 95% bootstrap CIs (FLORES/NTREX by sentence, Gazette by document)</p>
+<div class='callout'>Leader on dev (mean chrF++ over FLORES_DEV + GAZ_DEV): <b>TG-20</b> at 68.38 chrF++. Test sets below are report-only.</div>
+<h2>Dev ranking (RL-base candidates)</h2><section>
+<table><thead><tr><th>#</th><th>Model</th><th class="n">Mean chrF++</th><th class="n">Δ vs leader</th><th class="n">Mean COMET-22</th><th>Retention (FLORES_DEV ≥ TG-20 − 1.0)</th><th>Note</th></tr></thead><tbody><tr class="best"><td>1</td><td><span class="sw" style="background:var(--s5)"></span>TG-20</td><td class="n">68.38</td><td class="n">+0.00</td><td class="n">—</td><td>—</td><td>COMET missing</td></tr><tr><td>2</td><td><span class="sw" style="background:var(--s1)"></span>TG-31-s1</td><td class="n">68.28</td><td class="n">-0.10</td><td class="n">0.8849</td><td>fails</td><td></td></tr><tr><td>3</td><td><span class="sw" style="background:var(--s4)"></span>TG-34-s1</td><td class="n">68.15</td><td class="n">-0.23</td><td class="n">0.8840</td><td>ok</td><td></td></tr><tr><td>4</td><td><span class="sw" style="background:var(--s2)"></span>TG-32-s1</td><td class="n">68.15</td><td class="n">-0.23</td><td class="n">0.8839</td><td>ok</td><td></td></tr><tr><td>5</td><td><span class="sw" style="background:var(--s3)"></span>TG-33-s1</td><td class="n">68.07</td><td class="n">-0.31</td><td class="n">0.8841</td><td>ok</td><td></td></tr><tr><td>6</td><td><span class="sw" style="background:var(--s6)"></span>TG-10-CD10</td><td class="n">—</td><td class="n"></td><td class="n">—</td><td>—</td><td>missing GAZ_DEV.mk-sq, GAZ_DEV.sq-mk</td></tr></tbody></table>
+</section>
+<h2>Word arms vs L_FRESH control</h2><section>
+<figure><figcaption><b>chrF++</b><span class="mut"> — Δ chrF++ vs TG-31-s1 (L_FRESH control); right of 0 = better than the control</span><div class="legend"><span class="lg"><span class="sw" style="background:var(--s2)"></span>TG-32-s1</span><span class="lg"><span class="sw" style="background:var(--s3)"></span>TG-33-s1</span><span class="lg"><span class="sw" style="background:var(--s4)"></span>TG-34-s1</span></div></figcaption><svg viewBox="0 0 760 320" role="img" aria-label="chrF++"><line x1="212.6" x2="212.6" y1="24" y2="294" class="grid"/><text x="212.6" y="310" class="ax" text-anchor="middle">-0.6</text><line x1="295.0" x2="295.0" y1="24" y2="294" class="grid"/><text x="295.0" y="310" class="ax" text-anchor="middle">-0.4</text><line x1="377.5" x2="377.5" y1="24" y2="294" class="grid"/><text x="377.5" y="310" class="ax" text-anchor="middle">-0.2</text><line x1="460.0" x2="460.0" y1="24" y2="294" class="zero"/><text x="460.0" y="310" class="ax" text-anchor="middle">+0</text><line x1="542.5" x2="542.5" y1="24" y2="294" class="grid"/><text x="542.5" y="310" class="ax" text-anchor="middle">+0.2</text><line x1="625.0" x2="625.0" y1="24" y2="294" class="grid"/><text x="625.0" y="310" class="ax" text-anchor="middle">+0.4</text><line x1="707.4" x2="707.4" y1="24" y2="294" class="grid"/><text x="707.4" y="310" class="ax" text-anchor="middle">+0.6</text><text x="180" y="47.0" class="lab" text-anchor="end">FLORES_DEV.mk-sq</text><text x="180" y="73.0" class="lab" text-anchor="end">FLORES_DEV.sq-mk</text><text x="180" y="99.0" class="lab" text-anchor="end">GAZ_DEV.mk-sq</text><line x1="190" x2="730" y1="82" y2="82" class="sep"/><text x="180" y="125.0" class="lab" text-anchor="end">GAZ_DEV.sq-mk</text><text x="180" y="151.0" class="lab" text-anchor="end">FLORES_DEVTEST.mk-sq</text><line x1="190" x2="730" y1="134" y2="134" class="sep"/><text x="180" y="177.0" class="lab" text-anchor="end">FLORES_DEVTEST.sq-mk</text><text x="180" y="203.0" class="lab" text-anchor="end">NTREX.mk-sq</text><line x1="190" x2="730" y1="186" y2="186" class="sep"/><text x="180" y="229.0" class="lab" text-anchor="end">NTREX.sq-mk</text><text x="180" y="255.0" class="lab" text-anchor="end">GAZ_TEST.mk-sq</text><line x1="190" x2="730" y1="238" y2="238" class="sep"/><text x="180" y="281.0" class="lab" text-anchor="end">GAZ_TEST.sq-mk</text><g class="pt"><circle cx="493.4" cy="37.0" r="11" class="hit"><title>TG-32-s1 · FLORES_DEV.mk-sq
+chrf++: 52.04 vs TG-31-s1 51.95
+Δ +0.08 chrF++</title></circle><circle cx="493.4" cy="37.0" r="4.5" style="fill:var(--s2)" class="dot"><title>TG-32-s1 · FLORES_DEV.mk-sq
+chrf++: 52.04 vs TG-31-s1 51.95
+Δ +0.08 chrF++</title></circle></g><g class="pt"><circle cx="454.9" cy="43.0" r="11" class="hit"><title>TG-33-s1 · FLORES_DEV.mk-sq
+chrf++: 51.94 vs TG-31-s1 51.95
+Δ -0.01 chrF++</title></circle><circle cx="454.9" cy="43.0" r="4.5" style="fill:var(--s3)" class="dot"><title>TG-33-s1 · FLORES_DEV.mk-sq
+chrf++: 51.94 vs TG-31-s1 51.95
+Δ -0.01 chrF++</title></circle></g><g class="pt"><circle cx="514.8" cy="49.0" r="11" class="hit"><title>TG-34-s1 · FLORES_DEV.mk-sq
+chrf++: 52.09 vs TG-31-s1 51.95
+Δ +0.13 chrF++</title></circle><circle cx="514.8" cy="49.0" r="4.5" style="fill:var(--s4)" class="dot"><title>TG-34-s1 · FLORES_DEV.mk-sq
+chrf++: 52.09 vs TG-31-s1 51.95
+Δ +0.13 chrF++</title></circle></g><g class="pt"><circle cx="548.7" cy="63.0" r="11" class="hit"><title>TG-32-s1 · FLORES_DEV.sq-mk
+chrf++: 54.58 vs TG-31-s1 54.36
+Δ +0.22 chrF++</title></circle><circle cx="548.7" cy="63.0" r="4.5" style="fill:var(--s2)" class="dot"><title>TG-32-s1 · FLORES_DEV.sq-mk
+chrf++: 54.58 vs TG-31-s1 54.36
+Δ +0.22 chrF++</title></circle></g><g class="pt"><circle cx="555.6" cy="69.0" r="11" class="hit"><title>TG-33-s1 · FLORES_DEV.sq-mk
+chrf++: 54.60 vs TG-31-s1 54.36
+Δ +0.23 chrF++</title></circle><circle cx="555.6" cy="69.0" r="4.5" style="fill:var(--s3)" class="dot"><title>TG-33-s1 · FLORES_DEV.sq-mk
+chrf++: 54.60 vs TG-31-s1 54.36
+Δ +0.23 chrF++</title></circle></g><g class="pt"><circle cx="557.0" cy="75.0" r="11" class="hit"><title>TG-34-s1 · FLORES_DEV.sq-mk
+chrf++: 54.60 vs TG-31-s1 54.36
+Δ +0.24 chrF++</title></circle><circle cx="557.0" cy="75.0" r="4.5" style="fill:var(--s4)" class="dot"><title>TG-34-s1 · FLORES_DEV.sq-mk
+chrf++: 54.60 vs TG-31-s1 54.36
+Δ +0.24 chrF++</title></circle></g><g class="pt"><circle cx="258.8" cy="89.0" r="11" class="hit"><title>TG-32-s1 · GAZ_DEV.mk-sq
+chrf++: 77.06 vs TG-31-s1 77.54
+Δ -0.49 chrF++</title></circle><circle cx="258.8" cy="89.0" r="4.5" style="fill:var(--s2)" class="dot"><title>TG-32-s1 · GAZ_DEV.mk-sq
+chrf++: 77.06 vs TG-31-s1 77.54
+Δ -0.49 chrF++</title></circle></g><g class="pt"><circle cx="225.2" cy="95.0" r="11" class="hit"><title>TG-33-s1 · GAZ_DEV.mk-sq
+chrf++: 76.97 vs TG-31-s1 77.54
+Δ -0.57 chrF++</title></circle><circle cx="225.2" cy="95.0" r="4.5" style="fill:var(--s3)" class="dot"><title>TG-33-s1 · GAZ_DEV.mk-sq
+chrf++: 76.97 vs TG-31-s1 77.54
+Δ -0.57 chrF++</title></circle></g><g class="pt"><circle cx="249.2" cy="101.0" r="11" class="hit"><title>TG-34-s1 · GAZ_DEV.mk-sq
+chrf++: 77.03 vs TG-31-s1 77.54
+Δ -0.51 chrF++</title></circle><circle cx="249.2" cy="101.0" r="4.5" style="fill:var(--s4)" class="dot"><title>TG-34-s1 · GAZ_DEV.mk-sq
+chrf++: 77.03 vs TG-31-s1 77.54
+Δ -0.51 chrF++</title></circle></g><g class="pt"><circle cx="319.2" cy="115.0" r="11" class="hit"><title>TG-32-s1 · GAZ_DEV.sq-mk
+chrf++: 88.93 vs TG-31-s1 89.27
+Δ -0.34 chrF++</title></circle><circle cx="319.2" cy="115.0" r="4.5" style="fill:var(--s2)" class="dot"><title>TG-32-s1 · GAZ_DEV.sq-mk
+chrf++: 88.93 vs TG-31-s1 89.27
+Δ -0.34 chrF++</title></circle></g><g class="pt"><circle cx="245.3" cy="121.0" r="11" class="hit"><title>TG-33-s1 · GAZ_DEV.sq-mk
+chrf++: 88.75 vs TG-31-s1 89.27
+Δ -0.52 chrF++</title></circle><circle cx="245.3" cy="121.0" r="4.5" style="fill:var(--s3)" class="dot"><title>TG-33-s1 · GAZ_DEV.sq-mk
+chrf++: 88.75 vs TG-31-s1 89.27
+Δ -0.52 chrF++</title></circle></g><g class="pt"><circle cx="300.5" cy="127.0" r="11" class="hit"><title>TG-34-s1 · GAZ_DEV.sq-mk
+chrf++: 88.89 vs TG-31-s1 89.27
+Δ -0.39 chrF++</title></circle><circle cx="300.5" cy="127.0" r="4.5" style="fill:var(--s4)" class="dot"><title>TG-34-s1 · GAZ_DEV.sq-mk
+chrf++: 88.89 vs TG-31-s1 89.27
+Δ -0.39 chrF++</title></circle></g><g class="pt"><circle cx="420.7" cy="141.0" r="11" class="hit"><title>TG-32-s1 · FLORES_DEVTEST.mk-sq
+chrf++: 51.86 vs TG-31-s1 51.96
+Δ -0.10 chrF++</title></circle><circle cx="420.7" cy="141.0" r="4.5" style="fill:var(--s2)" class="dot"><title>TG-32-s1 · FLORES_DEVTEST.mk-sq
+chrf++: 51.86 vs TG-31-s1 51.96
+Δ -0.10 chrF++</title></circle></g><g class="pt"><circle cx="411.5" cy="147.0" r="11" class="hit"><title>TG-33-s1 · FLORES_DEVTEST.mk-sq
+chrf++: 51.84 vs TG-31-s1 51.96
+Δ -0.12 chrF++</title></circle><circle cx="411.5" cy="147.0" r="4.5" style="fill:var(--s3)" class="dot"><title>TG-33-s1 · FLORES_DEVTEST.mk-sq
+chrf++: 51.84 vs TG-31-s1 51.96
+Δ -0.12 chrF++</title></circle></g><g class="pt"><circle cx="484.2" cy="153.0" r="11" class="hit"><title>TG-34-s1 · FLORES_DEVTEST.mk-sq
+chrf++: 52.02 vs TG-31-s1 51.96
+Δ +0.06 chrF++</title></circle><circle cx="484.2" cy="153.0" r="4.5" style="fill:var(--s4)" class="dot"><title>TG-34-s1 · FLORES_DEVTEST.mk-sq
+chrf++: 52.02 vs TG-31-s1 51.96
+Δ +0.06 chrF++</title></circle></g><g class="pt"><circle cx="476.2" cy="167.0" r="11" class="hit"><title>TG-32-s1 · FLORES_DEVTEST.sq-mk
+chrf++: 55.23 vs TG-31-s1 55.19
+Δ +0.04 chrF++</title></circle><circle cx="476.2" cy="167.0" r="4.5" style="fill:var(--s2)" class="dot"><title>TG-32-s1 · FLORES_DEVTEST.sq-mk
+chrf++: 55.23 vs TG-31-s1 55.19
+Δ +0.04 chrF++</title></circle></g><g class="pt"><circle cx="483.3" cy="173.0" r="11" class="hit"><title>TG-33-s1 · FLORES_DEVTEST.sq-mk
+chrf++: 55.25 vs TG-31-s1 55.19
+Δ +0.06 chrF++</title></circle><circle cx="483.3" cy="173.0" r="4.5" style="fill:var(--s3)" class="dot"><title>TG-33-s1 · FLORES_DEVTEST.sq-mk
+chrf++: 55.25 vs TG-31-s1 55.19
+Δ +0.06 chrF++</title></circle></g><g class="pt"><circle cx="562.0" cy="179.0" r="11" class="hit"><title>TG-34-s1 · FLORES_DEVTEST.sq-mk
+chrf++: 55.44 vs TG-31-s1 55.19
+Δ +0.25 chrF++</title></circle><circle cx="562.0" cy="179.0" r="4.5" style="fill:var(--s4)" class="dot"><title>TG-34-s1 · FLORES_DEVTEST.sq-mk
+chrf++: 55.44 vs TG-31-s1 55.19
+Δ +0.25 chrF++</title></circle></g><g class="pt"><circle cx="446.3" cy="193.0" r="11" class="hit"><title>TG-32-s1 · NTREX.mk-sq
+chrf++: 51.43 vs TG-31-s1 51.46
+Δ -0.03 chrF++</title></circle><circle cx="446.3" cy="193.0" r="4.5" style="fill:var(--s2)" class="dot"><title>TG-32-s1 · NTREX.mk-sq
+chrf++: 51.43 vs TG-31-s1 51.46
+Δ -0.03 chrF++</title></circle></g><g class="pt"><circle cx="484.0" cy="199.0" r="11" class="hit"><title>TG-33-s1 · NTREX.mk-sq
+chrf++: 51.52 vs TG-31-s1 51.46
+Δ +0.06 chrF++</title></circle><circle cx="484.0" cy="199.0" r="4.5" style="fill:var(--s3)" class="dot"><title>TG-33-s1 · NTREX.mk-sq
+chrf++: 51.52 vs TG-31-s1 51.46
+Δ +0.06 chrF++</title></circle></g><g class="pt"><circle cx="452.6" cy="205.0" r="11" class="hit"><title>TG-34-s1 · NTREX.mk-sq
+chrf++: 51.44 vs TG-31-s1 51.46
+Δ -0.02 chrF++</title></circle><circle cx="452.6" cy="205.0" r="4.5" style="fill:var(--s4)" class="dot"><title>TG-34-s1 · NTREX.mk-sq
+chrf++: 51.44 vs TG-31-s1 51.46
+Δ -0.02 chrF++</title></circle></g><g class="pt"><circle cx="469.2" cy="219.0" r="11" class="hit"><title>TG-32-s1 · NTREX.sq-mk
+chrf++: 53.91 vs TG-31-s1 53.89
+Δ +0.02 chrF++</title></circle><circle cx="469.2" cy="219.0" r="4.5" style="fill:var(--s2)" class="dot"><title>TG-32-s1 · NTREX.sq-mk
+chrf++: 53.91 vs TG-31-s1 53.89
+Δ +0.02 chrF++</title></circle></g><g class="pt"><circle cx="435.8" cy="225.0" r="11" class="hit"><title>TG-33-s1 · NTREX.sq-mk
+chrf++: 53.83 vs TG-31-s1 53.89
+Δ -0.06 chrF++</title></circle><circle cx="435.8" cy="225.0" r="4.5" style="fill:var(--s3)" class="dot"><title>TG-33-s1 · NTREX.sq-mk
+chrf++: 53.83 vs TG-31-s1 53.89
+Δ -0.06 chrF++</title></circle></g><g class="pt"><circle cx="450.3" cy="231.0" r="11" class="hit"><title>TG-34-s1 · NTREX.sq-mk
+chrf++: 53.86 vs TG-31-s1 53.89
+Δ -0.02 chrF++</title></circle><circle cx="450.3" cy="231.0" r="4.5" style="fill:var(--s4)" class="dot"><title>TG-34-s1 · NTREX.sq-mk
+chrf++: 53.86 vs TG-31-s1 53.89
+Δ -0.02 chrF++</title></circle></g><g class="pt"><circle cx="277.8" cy="245.0" r="11" class="hit"><title>TG-32-s1 · GAZ_TEST.mk-sq
+chrf++: 78.44 vs TG-31-s1 78.88
+Δ -0.44 chrF++</title></circle><circle cx="277.8" cy="245.0" r="4.5" style="fill:var(--s2)" class="dot"><title>TG-32-s1 · GAZ_TEST.mk-sq
+chrf++: 78.44 vs TG-31-s1 78.88
+Δ -0.44 chrF++</title></circle></g><g class="pt"><circle cx="292.3" cy="251.0" r="11" class="hit"><title>TG-33-s1 · GAZ_TEST.mk-sq
+chrf++: 78.47 vs TG-31-s1 78.88
+Δ -0.41 chrF++</title></circle><circle cx="292.3" cy="251.0" r="4.5" style="fill:var(--s3)" class="dot"><title>TG-33-s1 · GAZ_TEST.mk-sq
+chrf++: 78.47 vs TG-31-s1 78.88
+Δ -0.41 chrF++</title></circle></g><g class="pt"><circle cx="297.8" cy="257.0" r="11" class="hit"><title>TG-34-s1 · GAZ_TEST.mk-sq
+chrf++: 78.49 vs TG-31-s1 78.88
+Δ -0.39 chrF++</title></circle><circle cx="297.8" cy="257.0" r="4.5" style="fill:var(--s4)" class="dot"><title>TG-34-s1 · GAZ_TEST.mk-sq
+chrf++: 78.49 vs TG-31-s1 78.88
+Δ -0.39 chrF++</title></circle></g><g class="pt"><circle cx="333.8" cy="271.0" r="11" class="hit"><title>TG-32-s1 · GAZ_TEST.sq-mk
+chrf++: 87.46 vs TG-31-s1 87.76
+Δ -0.31 chrF++</title></circle><circle cx="333.8" cy="271.0" r="4.5" style="fill:var(--s2)" class="dot"><title>TG-32-s1 · GAZ_TEST.sq-mk
+chrf++: 87.46 vs TG-31-s1 87.76
+Δ -0.31 chrF++</title></circle></g><g class="pt"><circle cx="308.5" cy="277.0" r="11" class="hit"><title>TG-33-s1 · GAZ_TEST.sq-mk
+chrf++: 87.39 vs TG-31-s1 87.76
+Δ -0.37 chrF++</title></circle><circle cx="308.5" cy="277.0" r="4.5" style="fill:var(--s3)" class="dot"><title>TG-33-s1 · GAZ_TEST.sq-mk
+chrf++: 87.39 vs TG-31-s1 87.76
+Δ -0.37 chrF++</title></circle></g><g class="pt"><circle cx="329.9" cy="283.0" r="11" class="hit"><title>TG-34-s1 · GAZ_TEST.sq-mk
+chrf++: 87.45 vs TG-31-s1 87.76
+Δ -0.32 chrF++</title></circle><circle cx="329.9" cy="283.0" r="4.5" style="fill:var(--s4)" class="dot"><title>TG-34-s1 · GAZ_TEST.sq-mk
+chrf++: 87.45 vs TG-31-s1 87.76
+Δ -0.32 chrF++</title></circle></g></svg></figure>
+<figure><figcaption><b>COMET-22</b><span class="mut"> — Δ COMET×100 vs TG-31-s1 (L_FRESH control); right of 0 = better than the control</span><div class="legend"><span class="lg"><span class="sw" style="background:var(--s2)"></span>TG-32-s1</span><span class="lg"><span class="sw" style="background:var(--s3)"></span>TG-33-s1</span><span class="lg"><span class="sw" style="background:var(--s4)"></span>TG-34-s1</span></div></figcaption><svg viewBox="0 0 760 320" role="img" aria-label="COMET-22"><line x1="212.9" x2="212.9" y1="24" y2="294" class="grid"/><text x="212.9" y="310" class="ax" text-anchor="middle">-0.4</text><line x1="336.4" x2="336.4" y1="24" y2="294" class="grid"/><text x="336.4" y="310" class="ax" text-anchor="middle">-0.2</text><line x1="460.0" x2="460.0" y1="24" y2="294" class="zero"/><text x="460.0" y="310" class="ax" text-anchor="middle">+0</text><line x1="583.6" x2="583.6" y1="24" y2="294" class="grid"/><text x="583.6" y="310" class="ax" text-anchor="middle">+0.2</text><line x1="707.1" x2="707.1" y1="24" y2="294" class="grid"/><text x="707.1" y="310" class="ax" text-anchor="middle">+0.4</text><text x="180" y="47.0" class="lab" text-anchor="end">FLORES_DEV.mk-sq</text><text x="180" y="73.0" class="lab" text-anchor="end">FLORES_DEV.sq-mk</text><text x="180" y="99.0" class="lab" text-anchor="end">GAZ_DEV.mk-sq</text><line x1="190" x2="730" y1="82" y2="82" class="sep"/><text x="180" y="125.0" class="lab" text-anchor="end">GAZ_DEV.sq-mk</text><text x="180" y="151.0" class="lab" text-anchor="end">FLORES_DEVTEST.mk-sq</text><line x1="190" x2="730" y1="134" y2="134" class="sep"/><text x="180" y="177.0" class="lab" text-anchor="end">FLORES_DEVTEST.sq-mk</text><text x="180" y="203.0" class="lab" text-anchor="end">NTREX.mk-sq</text><line x1="190" x2="730" y1="186" y2="186" class="sep"/><text x="180" y="229.0" class="lab" text-anchor="end">NTREX.sq-mk</text><text x="180" y="255.0" class="lab" text-anchor="end">GAZ_TEST.mk-sq</text><line x1="190" x2="730" y1="238" y2="238" class="sep"/><text x="180" y="281.0" class="lab" text-anchor="end">GAZ_TEST.sq-mk</text><g class="pt"><circle cx="460.0" cy="37.0" r="11" class="hit"><title>TG-32-s1 · FLORES_DEV.mk-sq
+comet22: 0.8646 vs TG-31-s1 0.8646
+Δ +0.00 COMET×100</title></circle><circle cx="460.0" cy="37.0" r="4.5" style="fill:var(--s2)" class="dot"><title>TG-32-s1 · FLORES_DEV.mk-sq
+comet22: 0.8646 vs TG-31-s1 0.8646
+Δ +0.00 COMET×100</title></circle></g><g class="pt"><circle cx="441.5" cy="43.0" r="11" class="hit"><title>TG-33-s1 · FLORES_DEV.mk-sq
+comet22: 0.8643 vs TG-31-s1 0.8646
+Δ -0.03 COMET×100</title></circle><circle cx="441.5" cy="43.0" r="4.5" style="fill:var(--s3)" class="dot"><title>TG-33-s1 · FLORES_DEV.mk-sq
+comet22: 0.8643 vs TG-31-s1 0.8646
+Δ -0.03 COMET×100</title></circle></g><g class="pt"><circle cx="453.8" cy="49.0" r="11" class="hit"><title>TG-34-s1 · FLORES_DEV.mk-sq
+comet22: 0.8645 vs TG-31-s1 0.8646
+Δ -0.01 COMET×100</title></circle><circle cx="453.8" cy="49.0" r="4.5" style="fill:var(--s4)" class="dot"><title>TG-34-s1 · FLORES_DEV.mk-sq
+comet22: 0.8645 vs TG-31-s1 0.8646
+Δ -0.01 COMET×100</title></circle></g><g class="pt"><circle cx="404.4" cy="63.0" r="11" class="hit"><title>TG-32-s1 · FLORES_DEV.sq-mk
+comet22: 0.8810 vs TG-31-s1 0.8819
+Δ -0.09 COMET×100</title></circle><circle cx="404.4" cy="63.0" r="4.5" style="fill:var(--s2)" class="dot"><title>TG-32-s1 · FLORES_DEV.sq-mk
+comet22: 0.8810 vs TG-31-s1 0.8819
+Δ -0.09 COMET×100</title></circle></g><g class="pt"><circle cx="410.6" cy="69.0" r="11" class="hit"><title>TG-33-s1 · FLORES_DEV.sq-mk
+comet22: 0.8811 vs TG-31-s1 0.8819
+Δ -0.08 COMET×100</title></circle><circle cx="410.6" cy="69.0" r="4.5" style="fill:var(--s3)" class="dot"><title>TG-33-s1 · FLORES_DEV.sq-mk
+comet22: 0.8811 vs TG-31-s1 0.8819
+Δ -0.08 COMET×100</title></circle></g><g class="pt"><circle cx="460.0" cy="75.0" r="11" class="hit"><title>TG-34-s1 · FLORES_DEV.sq-mk
+comet22: 0.8819 vs TG-31-s1 0.8819
+Δ +0.00 COMET×100</title></circle><circle cx="460.0" cy="75.0" r="4.5" style="fill:var(--s4)" class="dot"><title>TG-34-s1 · FLORES_DEV.sq-mk
+comet22: 0.8819 vs TG-31-s1 0.8819
+Δ +0.00 COMET×100</title></circle></g><g class="pt"><circle cx="287.0" cy="89.0" r="11" class="hit"><title>TG-32-s1 · GAZ_DEV.mk-sq
+comet22: 0.8675 vs TG-31-s1 0.8703
+Δ -0.28 COMET×100</title></circle><circle cx="287.0" cy="89.0" r="4.5" style="fill:var(--s2)" class="dot"><title>TG-32-s1 · GAZ_DEV.mk-sq
+comet22: 0.8675 vs TG-31-s1 0.8703
+Δ -0.28 COMET×100</title></circle></g><g class="pt"><circle cx="373.5" cy="95.0" r="11" class="hit"><title>TG-33-s1 · GAZ_DEV.mk-sq
+comet22: 0.8689 vs TG-31-s1 0.8703
+Δ -0.14 COMET×100</title></circle><circle cx="373.5" cy="95.0" r="4.5" style="fill:var(--s3)" class="dot"><title>TG-33-s1 · GAZ_DEV.mk-sq
+comet22: 0.8689 vs TG-31-s1 0.8703
+Δ -0.14 COMET×100</title></circle></g><g class="pt"><circle cx="237.6" cy="101.0" r="11" class="hit"><title>TG-34-s1 · GAZ_DEV.mk-sq
+comet22: 0.8667 vs TG-31-s1 0.8703
+Δ -0.36 COMET×100</title></circle><circle cx="237.6" cy="101.0" r="4.5" style="fill:var(--s4)" class="dot"><title>TG-34-s1 · GAZ_DEV.mk-sq
+comet22: 0.8667 vs TG-31-s1 0.8703
+Δ -0.36 COMET×100</title></circle></g><g class="pt"><circle cx="429.1" cy="115.0" r="11" class="hit"><title>TG-32-s1 · GAZ_DEV.sq-mk
+comet22: 0.9224 vs TG-31-s1 0.9229
+Δ -0.05 COMET×100</title></circle><circle cx="429.1" cy="115.0" r="4.5" style="fill:var(--s2)" class="dot"><title>TG-32-s1 · GAZ_DEV.sq-mk
+comet22: 0.9224 vs TG-31-s1 0.9229
+Δ -0.05 COMET×100</title></circle></g><g class="pt"><circle cx="416.8" cy="121.0" r="11" class="hit"><title>TG-33-s1 · GAZ_DEV.sq-mk
+comet22: 0.9222 vs TG-31-s1 0.9229
+Δ -0.07 COMET×100</title></circle><circle cx="416.8" cy="121.0" r="4.5" style="fill:var(--s3)" class="dot"><title>TG-33-s1 · GAZ_DEV.sq-mk
+comet22: 0.9222 vs TG-31-s1 0.9229
+Δ -0.07 COMET×100</title></circle></g><g class="pt"><circle cx="453.8" cy="127.0" r="11" class="hit"><title>TG-34-s1 · GAZ_DEV.sq-mk
+comet22: 0.9228 vs TG-31-s1 0.9229
+Δ -0.01 COMET×100</title></circle><circle cx="453.8" cy="127.0" r="4.5" style="fill:var(--s4)" class="dot"><title>TG-34-s1 · GAZ_DEV.sq-mk
+comet22: 0.9228 vs TG-31-s1 0.9229
+Δ -0.01 COMET×100</title></circle></g><g class="pt"><circle cx="453.8" cy="141.0" r="11" class="hit"><title>TG-32-s1 · FLORES_DEVTEST.mk-sq
+comet22: 0.8634 vs TG-31-s1 0.8635
+Δ -0.01 COMET×100</title></circle><circle cx="453.8" cy="141.0" r="4.5" style="fill:var(--s2)" class="dot"><title>TG-32-s1 · FLORES_DEVTEST.mk-sq
+comet22: 0.8634 vs TG-31-s1 0.8635
+Δ -0.01 COMET×100</title></circle></g><g class="pt"><circle cx="460.0" cy="147.0" r="11" class="hit"><title>TG-33-s1 · FLORES_DEVTEST.mk-sq
+comet22: 0.8635 vs TG-31-s1 0.8635
+Δ +0.00 COMET×100</title></circle><circle cx="460.0" cy="147.0" r="4.5" style="fill:var(--s3)" class="dot"><title>TG-33-s1 · FLORES_DEVTEST.mk-sq
+comet22: 0.8635 vs TG-31-s1 0.8635
+Δ +0.00 COMET×100</title></circle></g><g class="pt"><circle cx="478.5" cy="153.0" r="11" class="hit"><title>TG-34-s1 · FLORES_DEVTEST.mk-sq
+comet22: 0.8638 vs TG-31-s1 0.8635
+Δ +0.03 COMET×100</title></circle><circle cx="478.5" cy="153.0" r="4.5" style="fill:var(--s4)" class="dot"><title>TG-34-s1 · FLORES_DEVTEST.mk-sq
+comet22: 0.8638 vs TG-31-s1 0.8635
+Δ +0.03 COMET×100</title></circle></g><g class="pt"><circle cx="453.8" cy="167.0" r="11" class="hit"><title>TG-32-s1 · FLORES_DEVTEST.sq-mk
+comet22: 0.8808 vs TG-31-s1 0.8809
+Δ -0.01 COMET×100</title></circle><circle cx="453.8" cy="167.0" r="4.5" style="fill:var(--s2)" class="dot"><title>TG-32-s1 · FLORES_DEVTEST.sq-mk
+comet22: 0.8808 vs TG-31-s1 0.8809
+Δ -0.01 COMET×100</title></circle></g><g class="pt"><circle cx="422.9" cy="173.0" r="11" class="hit"><title>TG-33-s1 · FLORES_DEVTEST.sq-mk
+comet22: 0.8803 vs TG-31-s1 0.8809
+Δ -0.06 COMET×100</title></circle><circle cx="422.9" cy="173.0" r="4.5" style="fill:var(--s3)" class="dot"><title>TG-33-s1 · FLORES_DEVTEST.sq-mk
+comet22: 0.8803 vs TG-31-s1 0.8809
+Δ -0.06 COMET×100</title></circle></g><g class="pt"><circle cx="515.6" cy="179.0" r="11" class="hit"><title>TG-34-s1 · FLORES_DEVTEST.sq-mk
+comet22: 0.8818 vs TG-31-s1 0.8809
+Δ +0.09 COMET×100</title></circle><circle cx="515.6" cy="179.0" r="4.5" style="fill:var(--s4)" class="dot"><title>TG-34-s1 · FLORES_DEVTEST.sq-mk
+comet22: 0.8818 vs TG-31-s1 0.8809
+Δ +0.09 COMET×100</title></circle></g><g class="pt"><circle cx="478.5" cy="193.0" r="11" class="hit"><title>TG-32-s1 · NTREX.mk-sq
+comet22: 0.8580 vs TG-31-s1 0.8577
+Δ +0.03 COMET×100</title></circle><circle cx="478.5" cy="193.0" r="4.5" style="fill:var(--s2)" class="dot"><title>TG-32-s1 · NTREX.mk-sq
+comet22: 0.8580 vs TG-31-s1 0.8577
+Δ +0.03 COMET×100</title></circle></g><g class="pt"><circle cx="490.9" cy="199.0" r="11" class="hit"><title>TG-33-s1 · NTREX.mk-sq
+comet22: 0.8582 vs TG-31-s1 0.8577
+Δ +0.05 COMET×100</title></circle><circle cx="490.9" cy="199.0" r="4.5" style="fill:var(--s3)" class="dot"><title>TG-33-s1 · NTREX.mk-sq
+comet22: 0.8582 vs TG-31-s1 0.8577
+Δ +0.05 COMET×100</title></circle></g><g class="pt"><circle cx="373.5" cy="205.0" r="11" class="hit"><title>TG-34-s1 · NTREX.mk-sq
+comet22: 0.8563 vs TG-31-s1 0.8577
+Δ -0.14 COMET×100</title></circle><circle cx="373.5" cy="205.0" r="4.5" style="fill:var(--s4)" class="dot"><title>TG-34-s1 · NTREX.mk-sq
+comet22: 0.8563 vs TG-31-s1 0.8577
+Δ -0.14 COMET×100</title></circle></g><g class="pt"><circle cx="521.8" cy="219.0" r="11" class="hit"><title>TG-32-s1 · NTREX.sq-mk
+comet22: 0.8754 vs TG-31-s1 0.8744
+Δ +0.10 COMET×100</title></circle><circle cx="521.8" cy="219.0" r="4.5" style="fill:var(--s2)" class="dot"><title>TG-32-s1 · NTREX.sq-mk
+comet22: 0.8754 vs TG-31-s1 0.8744
+Δ +0.10 COMET×100</title></circle></g><g class="pt"><circle cx="472.4" cy="225.0" r="11" class="hit"><title>TG-33-s1 · NTREX.sq-mk
+comet22: 0.8746 vs TG-31-s1 0.8744
+Δ +0.02 COMET×100</title></circle><circle cx="472.4" cy="225.0" r="4.5" style="fill:var(--s3)" class="dot"><title>TG-33-s1 · NTREX.sq-mk
+comet22: 0.8746 vs TG-31-s1 0.8744
+Δ +0.02 COMET×100</title></circle></g><g class="pt"><circle cx="416.8" cy="231.0" r="11" class="hit"><title>TG-34-s1 · NTREX.sq-mk
+comet22: 0.8737 vs TG-31-s1 0.8744
+Δ -0.07 COMET×100</title></circle><circle cx="416.8" cy="231.0" r="4.5" style="fill:var(--s4)" class="dot"><title>TG-34-s1 · NTREX.sq-mk
+comet22: 0.8737 vs TG-31-s1 0.8744
+Δ -0.07 COMET×100</title></circle></g><g class="pt"><circle cx="225.2" cy="245.0" r="11" class="hit"><title>TG-32-s1 · GAZ_TEST.mk-sq
+comet22: 0.8744 vs TG-31-s1 0.8782
+Δ -0.38 COMET×100</title></circle><circle cx="225.2" cy="245.0" r="4.5" style="fill:var(--s2)" class="dot"><title>TG-32-s1 · GAZ_TEST.mk-sq
+comet22: 0.8744 vs TG-31-s1 0.8782
+Δ -0.38 COMET×100</title></circle></g><g class="pt"><circle cx="324.1" cy="251.0" r="11" class="hit"><title>TG-33-s1 · GAZ_TEST.mk-sq
+comet22: 0.8760 vs TG-31-s1 0.8782
+Δ -0.22 COMET×100</title></circle><circle cx="324.1" cy="251.0" r="4.5" style="fill:var(--s3)" class="dot"><title>TG-33-s1 · GAZ_TEST.mk-sq
+comet22: 0.8760 vs TG-31-s1 0.8782
+Δ -0.22 COMET×100</title></circle></g><g class="pt"><circle cx="256.1" cy="257.0" r="11" class="hit"><title>TG-34-s1 · GAZ_TEST.mk-sq
+comet22: 0.8749 vs TG-31-s1 0.8782
+Δ -0.33 COMET×100</title></circle><circle cx="256.1" cy="257.0" r="4.5" style="fill:var(--s4)" class="dot"><title>TG-34-s1 · GAZ_TEST.mk-sq
+comet22: 0.8749 vs TG-31-s1 0.8782
+Δ -0.33 COMET×100</title></circle></g><g class="pt"><circle cx="398.2" cy="271.0" r="11" class="hit"><title>TG-32-s1 · GAZ_TEST.sq-mk
+comet22: 0.9229 vs TG-31-s1 0.9239
+Δ -0.10 COMET×100</title></circle><circle cx="398.2" cy="271.0" r="4.5" style="fill:var(--s2)" class="dot"><title>TG-32-s1 · GAZ_TEST.sq-mk
+comet22: 0.9229 vs TG-31-s1 0.9239
+Δ -0.10 COMET×100</title></circle></g><g class="pt"><circle cx="429.1" cy="277.0" r="11" class="hit"><title>TG-33-s1 · GAZ_TEST.sq-mk
+comet22: 0.9234 vs TG-31-s1 0.9239
+Δ -0.05 COMET×100</title></circle><circle cx="429.1" cy="277.0" r="4.5" style="fill:var(--s3)" class="dot"><title>TG-33-s1 · GAZ_TEST.sq-mk
+comet22: 0.9234 vs TG-31-s1 0.9239
+Δ -0.05 COMET×100</title></circle></g><g class="pt"><circle cx="435.3" cy="283.0" r="11" class="hit"><title>TG-34-s1 · GAZ_TEST.sq-mk
+comet22: 0.9235 vs TG-31-s1 0.9239
+Δ -0.04 COMET×100</title></circle><circle cx="435.3" cy="283.0" r="4.5" style="fill:var(--s4)" class="dot"><title>TG-34-s1 · GAZ_TEST.sq-mk
+comet22: 0.9235 vs TG-31-s1 0.9239
+Δ -0.04 COMET×100</title></circle></g></svg></figure>
+</section>
+<h2>FLORES_DEV <span class='mut'>· selection</span></h2><section>
+<table><thead><tr><th rowspan="2">Model</th><th colspan="3" class="grp">mk-sq <span class="mut">(n=997)</span></th><th colspan="3" class="grp">sq-mk <span class="mut">(n=997)</span></th></tr><tr><th class="n">chrF++ [95% CI]</th><th class="n">BLEU</th><th class="n">COMET-22</th><th class="n">chrF++ [95% CI]</th><th class="n">BLEU</th><th class="n">COMET-22</th></tr></thead><tbody><tr><td><span class="sw" style="background:var(--s6)"></span>TG-10-CD10</td><td class="n">52.47 <span class="mut">[51.80, 53.14]</span></td><td class="n">26.68</td><td class="n">—</td><td class="n">55.18 <span class="mut">[54.47, 55.89]</span></td><td class="n">27.42</td><td class="n">—</td></tr><tr><td><span class="sw" style="background:var(--s5)"></span>TG-20</td><td class="n top">52.71 <span class="mut">[52.06, 53.38]</span></td><td class="n top">26.89</td><td class="n">—</td><td class="n top">55.57 <span class="mut">[54.77, 56.27]</span></td><td class="n top">27.61</td><td class="n">—</td></tr><tr><td><span class="sw" style="background:var(--s1)"></span>TG-31-s1</td><td class="n">51.95 <span class="mut">[51.29, 52.62]</span></td><td class="n">26.11</td><td class="n top">0.8646</td><td class="n">54.36 <span class="mut">[53.64, 55.08]</span></td><td class="n">26.25</td><td class="n top">0.8819</td></tr><tr><td><span class="sw" style="background:var(--s2)"></span>TG-32-s1</td><td class="n">52.04 <span class="mut">[51.36, 52.71]</span></td><td class="n">26.20</td><td class="n top">0.8646</td><td class="n">54.58 <span class="mut">[53.86, 55.29]</span></td><td class="n">26.50</td><td class="n">0.8810</td></tr><tr><td><span class="sw" style="background:var(--s3)"></span>TG-33-s1</td><td class="n">51.94 <span class="mut">[51.27, 52.60]</span></td><td class="n">26.06</td><td class="n">0.8643</td><td class="n">54.60 <span class="mut">[53.87, 55.31]</span></td><td class="n">26.51</td><td class="n">0.8811</td></tr><tr><td><span class="sw" style="background:var(--s4)"></span>TG-34-s1</td><td class="n">52.09 <span class="mut">[51.41, 52.75]</span></td><td class="n">26.12</td><td class="n">0.8645</td><td class="n">54.60 <span class="mut">[53.90, 55.30]</span></td><td class="n">26.63</td><td class="n top">0.8819</td></tr></tbody></table>
+</section>
+<h2>GAZ_DEV <span class='mut'>· selection</span></h2><section>
+<table><thead><tr><th rowspan="2">Model</th><th colspan="3" class="grp">mk-sq <span class="mut">(n=1000)</span></th><th colspan="3" class="grp">sq-mk <span class="mut">(n=1000)</span></th></tr><tr><th class="n">chrF++ [95% CI]</th><th class="n">BLEU</th><th class="n">COMET-22</th><th class="n">chrF++ [95% CI]</th><th class="n">BLEU</th><th class="n">COMET-22</th></tr></thead><tbody><tr><td><span class="sw" style="background:var(--s5)"></span>TG-20</td><td class="n">76.29 <span class="mut">[75.23, 77.38]</span></td><td class="n">59.96</td><td class="n">—</td><td class="n">88.94 <span class="mut">[87.92, 89.91]</span></td><td class="n">81.24</td><td class="n">—</td></tr><tr><td><span class="sw" style="background:var(--s1)"></span>TG-31-s1</td><td class="n top">77.54 <span class="mut">[75.55, 80.15]</span></td><td class="n top">62.04</td><td class="n top">0.8703</td><td class="n top">89.27 <span class="mut">[86.71, 90.94]</span></td><td class="n top">81.89</td><td class="n top">0.9229</td></tr><tr><td><span class="sw" style="background:var(--s2)"></span>TG-32-s1</td><td class="n">77.06 <span class="mut">[75.00, 79.48]</span></td><td class="n">61.36</td><td class="n">0.8675</td><td class="n">88.93 <span class="mut">[86.08, 90.85]</span></td><td class="n">81.42</td><td class="n">0.9224</td></tr><tr><td><span class="sw" style="background:var(--s3)"></span>TG-33-s1</td><td class="n">76.97 <span class="mut">[74.90, 79.38]</span></td><td class="n">61.36</td><td class="n">0.8689</td><td class="n">88.75 <span class="mut">[85.76, 90.72]</span></td><td class="n">81.22</td><td class="n">0.9222</td></tr><tr><td><span class="sw" style="background:var(--s4)"></span>TG-34-s1</td><td class="n">77.03 <span class="mut">[74.88, 79.43]</span></td><td class="n">61.43</td><td class="n">0.8667</td><td class="n">88.89 <span class="mut">[86.05, 90.78]</span></td><td class="n">81.41</td><td class="n">0.9228</td></tr></tbody></table>
+</section>
+<h2>FLORES_DEVTEST <span class='mut'>· report</span></h2><section>
+<table><thead><tr><th rowspan="2">Model</th><th colspan="3" class="grp">mk-sq <span class="mut">(n=1012)</span></th><th colspan="3" class="grp">sq-mk <span class="mut">(n=1012)</span></th></tr><tr><th class="n">chrF++ [95% CI]</th><th class="n">BLEU</th><th class="n">COMET-22</th><th class="n">chrF++ [95% CI]</th><th class="n">BLEU</th><th class="n">COMET-22</th></tr></thead><tbody><tr><td><span class="sw" style="background:var(--s1)"></span>TG-31-s1</td><td class="n">51.96 <span class="mut">[51.28, 52.64]</span></td><td class="n top">25.56</td><td class="n">0.8635</td><td class="n">55.19 <span class="mut">[54.52, 55.89]</span></td><td class="n">27.22</td><td class="n">0.8809</td></tr><tr><td><span class="sw" style="background:var(--s2)"></span>TG-32-s1</td><td class="n">51.86 <span class="mut">[51.19, 52.54]</span></td><td class="n">25.44</td><td class="n">0.8634</td><td class="n">55.23 <span class="mut">[54.56, 55.93]</span></td><td class="n">27.20</td><td class="n">0.8808</td></tr><tr><td><span class="sw" style="background:var(--s3)"></span>TG-33-s1</td><td class="n">51.84 <span class="mut">[51.16, 52.54]</span></td><td class="n">25.42</td><td class="n">0.8635</td><td class="n">55.25 <span class="mut">[54.56, 55.95]</span></td><td class="n">27.35</td><td class="n">0.8803</td></tr><tr><td><span class="sw" style="background:var(--s4)"></span>TG-34-s1</td><td class="n top">52.02 <span class="mut">[51.36, 52.67]</span></td><td class="n">25.40</td><td class="n top">0.8638</td><td class="n top">55.44 <span class="mut">[54.78, 56.13]</span></td><td class="n top">27.49</td><td class="n top">0.8818</td></tr></tbody></table>
+</section>
+<h2>NTREX <span class='mut'>· report</span></h2><section>
+<table><thead><tr><th rowspan="2">Model</th><th colspan="3" class="grp">mk-sq <span class="mut">(n=1997)</span></th><th colspan="3" class="grp">sq-mk <span class="mut">(n=1997)</span></th></tr><tr><th class="n">chrF++ [95% CI]</th><th class="n">BLEU</th><th class="n">COMET-22</th><th class="n">chrF++ [95% CI]</th><th class="n">BLEU</th><th class="n">COMET-22</th></tr></thead><tbody><tr><td><span class="sw" style="background:var(--s1)"></span>TG-31-s1</td><td class="n">51.46 <span class="mut">[50.93, 51.99]</span></td><td class="n">26.06</td><td class="n">0.8577</td><td class="n">53.89 <span class="mut">[53.32, 54.46]</span></td><td class="n">26.93</td><td class="n">0.8744</td></tr><tr><td><span class="sw" style="background:var(--s2)"></span>TG-32-s1</td><td class="n">51.43 <span class="mut">[50.88, 51.96]</span></td><td class="n">26.05</td><td class="n">0.8580</td><td class="n top">53.91 <span class="mut">[53.34, 54.47]</span></td><td class="n">26.90</td><td class="n top">0.8754</td></tr><tr><td><span class="sw" style="background:var(--s3)"></span>TG-33-s1</td><td class="n top">51.52 <span class="mut">[50.98, 52.05]</span></td><td class="n top">26.13</td><td class="n top">0.8582</td><td class="n">53.83 <span class="mut">[53.27, 54.39]</span></td><td class="n">26.81</td><td class="n">0.8746</td></tr><tr><td><span class="sw" style="background:var(--s4)"></span>TG-34-s1</td><td class="n">51.44 <span class="mut">[50.90, 51.97]</span></td><td class="n">26.04</td><td class="n">0.8563</td><td class="n">53.86 <span class="mut">[53.29, 54.43]</span></td><td class="n top">27.07</td><td class="n">0.8737</td></tr></tbody></table>
+</section>
+<h2>GAZ_TEST <span class='mut'>· report</span></h2><section>
+<table><thead><tr><th rowspan="2">Model</th><th colspan="3" class="grp">mk-sq <span class="mut">(n=10166)</span></th><th colspan="3" class="grp">sq-mk <span class="mut">(n=10166)</span></th></tr><tr><th class="n">chrF++ [95% CI]</th><th class="n">BLEU</th><th class="n">COMET-22</th><th class="n">chrF++ [95% CI]</th><th class="n">BLEU</th><th class="n">COMET-22</th></tr></thead><tbody><tr><td><span class="sw" style="background:var(--s1)"></span>TG-31-s1</td><td class="n top">78.88 <span class="mut">[77.08, 80.71]</span></td><td class="n top">65.07</td><td class="n top">0.8782</td><td class="n top">87.76 <span class="mut">[86.53, 88.85]</span></td><td class="n top">79.01</td><td class="n top">0.9239</td></tr><tr><td><span class="sw" style="background:var(--s2)"></span>TG-32-s1</td><td class="n">78.44 <span class="mut">[76.62, 80.27]</span></td><td class="n">64.36</td><td class="n">0.8744</td><td class="n">87.46 <span class="mut">[86.17, 88.62]</span></td><td class="n">78.57</td><td class="n">0.9229</td></tr><tr><td><span class="sw" style="background:var(--s3)"></span>TG-33-s1</td><td class="n">78.47 <span class="mut">[76.65, 80.31]</span></td><td class="n">64.41</td><td class="n">0.8760</td><td class="n">87.39 <span class="mut">[86.11, 88.59]</span></td><td class="n">78.43</td><td class="n">0.9234</td></tr><tr><td><span class="sw" style="background:var(--s4)"></span>TG-34-s1</td><td class="n">78.49 <span class="mut">[76.66, 80.34]</span></td><td class="n">64.37</td><td class="n">0.8749</td><td class="n">87.45 <span class="mut">[86.20, 88.60]</span></td><td class="n">78.53</td><td class="n">0.9235</td></tr></tbody></table>
+</section>
+<h2>Term success rate <span class='mut'>· all / ref-confirmed</span></h2><section>
+<table><thead><tr><th>Term set · test set · direction</th><th class="n">occ. (ref-confirmed)</th><th class="n"><span class="sw" style="background:var(--s1)"></span>TG-31-s1<br><span class="mut">all / refconf</span></th><th class="n"><span class="sw" style="background:var(--s2)"></span>TG-32-s1<br><span class="mut">all / refconf</span></th><th class="n"><span class="sw" style="background:var(--s3)"></span>TG-33-s1<br><span class="mut">all / refconf</span></th><th class="n"><span class="sw" style="background:var(--s4)"></span>TG-34-s1<br><span class="mut">all / refconf</span></th></tr></thead><tbody><tr><td>TERM_LEG.GAZ_TEST.mk-sq</td><td class="n">60204 (31947)</td><td class="n top">0.5540 / 0.9733</td><td class="n">0.5528 / 0.9698</td><td class="n">0.5531 / 0.9709</td><td class="n">0.5538 / 0.9704</td></tr><tr><td>TERM_LEG.GAZ_TEST.sq-mk</td><td class="n">64624 (32258)</td><td class="n top">0.5046 / 0.9843</td><td class="n">0.5046 / 0.9837</td><td class="n">0.5045 / 0.9841</td><td class="n">0.5045 / 0.9838</td></tr><tr><td>TERM_NONLEG.FLORES_DEVTEST.mk-sq</td><td class="n">2591 (986)</td><td class="n top">0.4091 / 0.8915</td><td class="n">0.4037 / 0.8895</td><td class="n">0.4052 / 0.8864</td><td class="n">0.4041 / 0.8895</td></tr><tr><td>TERM_NONLEG.FLORES_DEVTEST.sq-mk</td><td class="n">3018 (710)</td><td class="n">0.2594 / 0.8958</td><td class="n">0.2571 / 0.8944</td><td class="n">0.2578 / 0.8930</td><td class="n top">0.2641 / 0.9056</td></tr><tr><td>TERM_NONLEG.GAZ_TEST.mk-sq</td><td class="n">35786 (14528)</td><td class="n top">0.4185 / 0.9608</td><td class="n">0.4194 / 0.9594</td><td class="n">0.4190 / 0.9597</td><td class="n">0.4192 / 0.9581</td></tr><tr><td>TERM_NONLEG.GAZ_TEST.sq-mk</td><td class="n">40016 (13354)</td><td class="n top">0.3342 / 0.9658</td><td class="n">0.3338 / 0.9640</td><td class="n">0.3328 / 0.9612</td><td class="n">0.3333 / 0.9623</td></tr><tr><td>TERM_NONLEG.NTREX.mk-sq</td><td class="n">4773 (1586)</td><td class="n top">0.3836 / 0.9029</td><td class="n">0.3796 / 0.8953</td><td class="n">0.3796 / 0.8966</td><td class="n">0.3784 / 0.8947</td></tr><tr><td>TERM_NONLEG.NTREX.sq-mk</td><td class="n">5940 (1278)</td><td class="n top">0.2490 / 0.8975</td><td class="n">0.2493 / 0.8967</td><td class="n">0.2475 / 0.8912</td><td class="n">0.2446 / 0.8842</td></tr><tr><td>TERM_HOLDOUT.FLORES_DEVTEST.mk-sq</td><td class="n">425 (158)</td><td class="n">0.4329 / 0.9114</td><td class="n">0.4329 / 0.9114</td><td class="n">0.4353 / 0.9051</td><td class="n top">0.4447 / 0.9177</td></tr><tr><td>TERM_HOLDOUT.FLORES_DEVTEST.sq-mk</td><td class="n">784 (159)</td><td class="n top">0.2449 / 0.9497</td><td class="n">0.2360 / 0.9245</td><td class="n">0.2398 / 0.9434</td><td class="n">0.2360 / 0.9245</td></tr><tr><td>TERM_HOLDOUT.GAZ_TEST.mk-sq</td><td class="n">10084 (4285)</td><td class="n">0.4288 / 0.9496</td><td class="n">0.4253 / 0.9456</td><td class="n">0.4249 / 0.9456</td><td class="n top">0.4290 / 0.9498</td></tr><tr><td>TERM_HOLDOUT.GAZ_TEST.sq-mk</td><td class="n">11224 (4270)</td><td class="n top">0.3829 / 0.9759</td><td class="n">0.3789 / 0.9684</td><td class="n">0.3802 / 0.9710</td><td class="n">0.3795 / 0.9696</td></tr><tr><td>TERM_HOLDOUT.NTREX.mk-sq</td><td class="n">1012 (467)</td><td class="n top">0.4881 / 0.8801</td><td class="n">0.4792 / 0.8694</td><td class="n">0.4832 / 0.8737</td><td class="n">0.4783 / 0.8758</td></tr><tr><td>TERM_HOLDOUT.NTREX.sq-mk</td><td class="n">1731 (466)</td><td class="n">0.2842 / 0.8798</td><td class="n top">0.2883 / 0.8841</td><td class="n">0.2883 / 0.8798</td><td class="n">0.2808 / 0.8734</td></tr></tbody></table>
+<p class='mut'>tsr_all: target term found in the output for every source-side term occurrence; refconf: only occurrences whose reference also has the target term.</p></section>
+<h2>Output checks</h2><section>
+<h3>Number fidelity</h3><table><thead><tr><th>Model</th><th class="n">FLORES_DEV.mk-sq</th><th class="n">FLORES_DEV.sq-mk</th><th class="n">GAZ_DEV.mk-sq</th><th class="n">GAZ_DEV.sq-mk</th><th class="n">FLORES_DEVTEST.mk-sq</th><th class="n">FLORES_DEVTEST.sq-mk</th><th class="n">NTREX.mk-sq</th><th class="n">NTREX.sq-mk</th><th class="n">GAZ_TEST.mk-sq</th><th class="n">GAZ_TEST.sq-mk</th></tr></thead><tbody><tr><td><span class="sw" style="background:var(--s1)"></span>TG-31-s1</td><td class="n">0.8789</td><td class="n">0.8565</td><td class="n">0.8671</td><td class="n">0.7536</td><td class="n">0.8738</td><td class="n">0.8614</td><td class="n">0.8508</td><td class="n">0.8956</td><td class="n">0.8583</td><td class="n">0.7347</td></tr><tr><td><span class="sw" style="background:var(--s2)"></span>TG-32-s1</td><td class="n">0.8711</td><td class="n">0.8475</td><td class="n">0.8631</td><td class="n">0.7648</td><td class="n">0.8641</td><td class="n">0.8480</td><td class="n">0.8412</td><td class="n">0.9062</td><td class="n">0.8506</td><td class="n">0.7292</td></tr><tr><td><span class="sw" style="background:var(--s3)"></span>TG-33-s1</td><td class="n">0.8616</td><td class="n">0.8655</td><td class="n">0.8667</td><td class="n">0.7729</td><td class="n">0.8738</td><td class="n">0.8522</td><td class="n">0.8460</td><td class="n">0.9022</td><td class="n">0.8499</td><td class="n">0.7531</td></tr><tr><td><span class="sw" style="background:var(--s4)"></span>TG-34-s1</td><td class="n">0.8750</td><td class="n">0.8700</td><td class="n">0.8563</td><td class="n">0.7681</td><td class="n">0.8558</td><td class="n">0.8663</td><td class="n">0.8568</td><td class="n">0.9105</td><td class="n">0.8470</td><td class="n">0.7462</td></tr></tbody></table><h3>Negation agree</h3><table><thead><tr><th>Model</th><th class="n">FLORES_DEV.mk-sq</th><th class="n">FLORES_DEV.sq-mk</th><th class="n">GAZ_DEV.mk-sq</th><th class="n">GAZ_DEV.sq-mk</th><th class="n">FLORES_DEVTEST.mk-sq</th><th class="n">FLORES_DEVTEST.sq-mk</th><th class="n">NTREX.mk-sq</th><th class="n">NTREX.sq-mk</th><th class="n">GAZ_TEST.mk-sq</th><th class="n">GAZ_TEST.sq-mk</th></tr></thead><tbody><tr><td><span class="sw" style="background:var(--s1)"></span>TG-31-s1</td><td class="n">0.8429</td><td class="n">0.7867</td><td class="n">0.9516</td><td class="n">0.9365</td><td class="n">0.8471</td><td class="n">0.8092</td><td class="n">0.8904</td><td class="n">0.8375</td><td class="n">0.9139</td><td class="n">0.8757</td></tr><tr><td><span class="sw" style="background:var(--s2)"></span>TG-32-s1</td><td class="n">0.8429</td><td class="n">0.8054</td><td class="n">0.9516</td><td class="n">0.9365</td><td class="n">0.8480</td><td class="n">0.8059</td><td class="n">0.8904</td><td class="n">0.8256</td><td class="n">0.9216</td><td class="n">0.8763</td></tr><tr><td><span class="sw" style="background:var(--s3)"></span>TG-33-s1</td><td class="n">0.8429</td><td class="n">0.8108</td><td class="n">0.9516</td><td class="n">0.9213</td><td class="n">0.8480</td><td class="n">0.8012</td><td class="n">0.8933</td><td class="n">0.8310</td><td class="n">0.9249</td><td class="n">0.8747</td></tr><tr><td><span class="sw" style="background:var(--s4)"></span>TG-34-s1</td><td class="n">0.8676</td><td class="n">0.8121</td><td class="n">0.9365</td><td class="n">0.9213</td><td class="n">0.8639</td><td class="n">0.8070</td><td class="n">0.8876</td><td class="n">0.8202</td><td class="n">0.9238</td><td class="n">0.8724</td></tr></tbody></table><h3>Copy rate</h3><table><thead><tr><th>Model</th><th class="n">FLORES_DEV.mk-sq</th><th class="n">FLORES_DEV.sq-mk</th><th class="n">GAZ_DEV.mk-sq</th><th class="n">GAZ_DEV.sq-mk</th><th class="n">FLORES_DEVTEST.mk-sq</th><th class="n">FLORES_DEVTEST.sq-mk</th><th class="n">NTREX.mk-sq</th><th class="n">NTREX.sq-mk</th><th class="n">GAZ_TEST.mk-sq</th><th class="n">GAZ_TEST.sq-mk</th></tr></thead><tbody><tr><td><span class="sw" style="background:var(--s1)"></span>TG-31-s1</td><td class="n">0.0000</td><td class="n">0.0000</td><td class="n">0.0000</td><td class="n">0.0000</td><td class="n">0.0000</td><td class="n">0.0000</td><td class="n">0.0000</td><td class="n">0.0000</td><td class="n">0.0003</td><td class="n">0.0007</td></tr><tr><td><span class="sw" style="background:var(--s2)"></span>TG-32-s1</td><td class="n">0.0000</td><td class="n">0.0000</td><td class="n">0.0010</td><td class="n">0.0000</td><td class="n">0.0000</td><td class="n">0.0000</td><td class="n">0.0000</td><td class="n">0.0000</td><td class="n">0.0005</td><td class="n">0.0005</td></tr><tr><td><span class="sw" style="background:var(--s3)"></span>TG-33-s1</td><td class="n">0.0000</td><td class="n">0.0000</td><td class="n">0.0010</td><td class="n">0.0000</td><td class="n">0.0000</td><td class="n">0.0000</td><td class="n">0.0000</td><td class="n">0.0000</td><td class="n">0.0006</td><td class="n">0.0006</td></tr><tr><td><span class="sw" style="background:var(--s4)"></span>TG-34-s1</td><td class="n">0.0000</td><td class="n">0.0000</td><td class="n">0.0010</td><td class="n">0.0000</td><td class="n">0.0000</td><td class="n">0.0000</td><td class="n">0.0000</td><td class="n">0.0000</td><td class="n">0.0005</td><td class="n">0.0008</td></tr></tbody></table><h3>Wrong-lang rate</h3><table><thead><tr><th>Model</th><th class="n">FLORES_DEV.mk-sq</th><th class="n">FLORES_DEV.sq-mk</th><th class="n">GAZ_DEV.mk-sq</th><th class="n">GAZ_DEV.sq-mk</th><th class="n">FLORES_DEVTEST.mk-sq</th><th class="n">FLORES_DEVTEST.sq-mk</th><th class="n">NTREX.mk-sq</th><th class="n">NTREX.sq-mk</th><th class="n">GAZ_TEST.mk-sq</th><th class="n">GAZ_TEST.sq-mk</th></tr></thead><tbody><tr><td><span class="sw" style="background:var(--s1)"></span>TG-31-s1</td><td class="n">0.0000</td><td class="n">0.0000</td><td class="n">0.1340</td><td class="n">0.1430</td><td class="n">0.0000</td><td class="n">0.0000</td><td class="n">0.0020</td><td class="n">0.0050</td><td class="n">0.1438</td><td class="n">0.1415</td></tr><tr><td><span class="sw" style="background:var(--s2)"></span>TG-32-s1</td><td class="n">0.0000</td><td class="n">0.0000</td><td class="n">0.1360</td><td class="n">0.1470</td><td class="n">0.0000</td><td class="n">0.0000</td><td class="n">0.0015</td><td class="n">0.0035</td><td class="n">0.1442</td><td class="n">0.1430</td></tr><tr><td><span class="sw" style="background:var(--s3)"></span>TG-33-s1</td><td class="n">0.0000</td><td class="n">0.0000</td><td class="n">0.1370</td><td class="n">0.1460</td><td class="n">0.0000</td><td class="n">0.0000</td><td class="n">0.0015</td><td class="n">0.0040</td><td class="n">0.1438</td><td class="n">0.1429</td></tr><tr><td><span class="sw" style="background:var(--s4)"></span>TG-34-s1</td><td class="n">0.0000</td><td class="n">0.0000</td><td class="n">0.1380</td><td class="n">0.1470</td><td class="n">0.0000</td><td class="n">0.0000</td><td class="n">0.0025</td><td class="n">0.0035</td><td class="n">0.1443</td><td class="n">0.1426</td></tr></tbody></table><h3>Length drift (hyp/ref)</h3><table><thead><tr><th>Model</th><th class="n">FLORES_DEV.mk-sq</th><th class="n">FLORES_DEV.sq-mk</th><th class="n">GAZ_DEV.mk-sq</th><th class="n">GAZ_DEV.sq-mk</th><th class="n">FLORES_DEVTEST.mk-sq</th><th class="n">FLORES_DEVTEST.sq-mk</th><th class="n">NTREX.mk-sq</th><th class="n">NTREX.sq-mk</th><th class="n">GAZ_TEST.mk-sq</th><th class="n">GAZ_TEST.sq-mk</th></tr></thead><tbody><tr><td><span class="sw" style="background:var(--s1)"></span>TG-31-s1</td><td class="n">0.9566</td><td class="n">1.0164</td><td class="n">0.9835</td><td class="n">0.9901</td><td class="n">0.9591</td><td class="n">1.0071</td><td class="n">0.9569</td><td class="n">1.0074</td><td class="n">0.9737</td><td class="n">0.9808</td></tr><tr><td><span class="sw" style="background:var(--s2)"></span>TG-32-s1</td><td class="n">0.9550</td><td class="n">1.0190</td><td class="n">0.9866</td><td class="n">0.9869</td><td class="n">0.9607</td><td class="n">1.0082</td><td class="n">0.9581</td><td class="n">1.0073</td><td class="n">0.9754</td><td class="n">0.9814</td></tr><tr><td><span class="sw" style="background:var(--s3)"></span>TG-33-s1</td><td class="n">0.9584</td><td class="n">1.0185</td><td class="n">0.9842</td><td class="n">0.9868</td><td class="n">0.9586</td><td class="n">1.0058</td><td class="n">0.9586</td><td class="n">1.0056</td><td class="n">0.9748</td><td class="n">0.9802</td></tr><tr><td><span class="sw" style="background:var(--s4)"></span>TG-34-s1</td><td class="n">0.9562</td><td class="n">1.0161</td><td class="n">0.9861</td><td class="n">0.9886</td><td class="n">0.9620</td><td class="n">1.0096</td><td class="n">0.9601</td><td class="n">1.0048</td><td class="n">0.9753</td><td class="n">0.9830</td></tr></tbody></table>
+</section>
+<h2>Models</h2><section>
+<table><thead><tr><th>Model</th><th>Repo</th><th class="n">Step</th><th>Decoded sets</th><th class="n">Decode h</th><th>Created</th><th>Errors</th></tr></thead><tbody><tr><td><span class="sw" style="background:var(--s6)"></span>TG-10-CD10</td><td>translategemma-mk-sq</td><td class="n">2875</td><td>FLORES_DEV</td><td class="n">0.2</td><td>2026-12-01T16:40</td><td class="mut">2: ModuleNotFoundError: No module named &#x27;pkg_resources&#x27;</td></tr><tr><td><span class="sw" style="background:var(--s5)"></span>TG-20</td><td>translategemma-mk-sq</td><td class="n">2933</td><td>FLORES_DEV, GAZ_DEV</td><td class="n">0.7</td><td>2026-12-06T05:55</td><td class="mut">4: ModuleNotFoundError: No module named &#x27;pkg_resources&#x27;</td></tr><tr><td><span class="sw" style="background:var(--s1)"></span>TG-31-s1</td><td>translategemma-mk-sq</td><td class="n">645</td><td>FLORES_DEV, GAZ_DEV, FLORES_DEVTEST, NTREX, GAZ_TEST, GAZ_TEST_NOVEL</td><td class="n">4.8</td><td>2026-12-08T11:48</td><td class="mut">—</td></tr><tr><td><span class="sw" style="background:var(--s2)"></span>TG-32-s1</td><td>translategemma-mk-sq-private</td><td class="n">529</td><td>FLORES_DEV, GAZ_DEV, FLORES_DEVTEST, NTREX, GAZ_TEST, GAZ_TEST_NOVEL</td><td class="n">5.0</td><td>2026-12-09T08:43</td><td class="mut">—</td></tr><tr><td><span class="sw" style="background:var(--s3)"></span>TG-33-s1</td><td>translategemma-mk-sq-private</td><td class="n">643</td><td>FLORES_DEV, GAZ_DEV, FLORES_DEVTEST, NTREX, GAZ_TEST, GAZ_TEST_NOVEL</td><td class="n">5.0</td><td>2026-12-10T08:52</td><td class="mut">—</td></tr><tr><td><span class="sw" style="background:var(--s4)"></span>TG-34-s1</td><td>translategemma-mk-sq-private</td><td class="n">645</td><td>FLORES_DEV, GAZ_DEV, FLORES_DEVTEST, NTREX, GAZ_TEST, GAZ_TEST_NOVEL</td><td class="n">5.0</td><td>2026-12-11T09:06</td><td class="mut">—</td></tr></tbody></table>
+</section>
+<h2>Notes</h2><section>
+<ul><li>No <code>eval/final/scores.json</code> on the Hub for: <b>TG-10</b> (not in this report; its scores live only on the Spark under <code>runs/</code>).</li><li>COMET-22 failed for <b>TG-10-CD10, TG-20</b> (<code>pkg_resources</code>, fixed later with <code>setuptools&lt;81</code>); re-run <code>eval-all</code> to fill it.</li><li>Evaluated before the final-eval sets existed (no FLORES_DEVTEST / NTREX / GAZ_TEST): <b>TG-10-CD10, TG-20</b>.</li><li>GAZ_TEST_NOVEL has the same n as GAZ_TEST for every model: the novel-only filter removed no rows (the test set may already be free of training repeats after freeze L, or the filter is not matching). Its numbers equal GAZ_TEST and are not shown separately.</li><li>Negation agree: mk «ни»/«не» are also pronouns/particles, so this check has false positives; compare models with it, do not read it as an absolute rate.</li><li>Ranking here = mean chrF++ over FLORES_DEV + GAZ_DEV (both directions) from scores.json only. The official pick (<code>select-best</code>) also runs a paired bootstrap against the leader and breaks ties on COMET-22; differences of a few tenths are likely within noise.</li></ul>
+</section></main></body></html>

@@ -1,0 +1,205 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Macedonian and Albanian models</title>
+<meta name="claude:search" content="A research report on which AI language models best understand and translate Macedonian and Albanian. It ranks closed frontier models and open-source models with bar charts from published multilingual benchmarks, a Macedonian benchmark table and the team's own translation scores. Also called a model landscape, model comparison or shortlist for Balkan languages.">
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link href="https://fonts.googleapis.com/css2?family=Manrope:wght@400;600;700;800&display=swap" rel="stylesheet">
+<style>
+:root{color-scheme:light dark;--bg:light-dark(#ffffff,#101418);--ink:light-dark(#101418,#eef1f4);--slate:light-dark(#5a6672,#9aa6b2);--line:light-dark(#e3e7eb,#2a3138);--soft:light-dark(#f3f5f7,#171c21);--y:#ffd84a;--bar:light-dark(#101418,#dfe5ea);--open:light-dark(#5a6672,#8796a5)}
+:root[data-theme=light]{color-scheme:light}:root[data-theme=dark]{color-scheme:dark}
+*{box-sizing:border-box;min-width:0}
+body{margin:0;background:var(--bg);color:var(--ink);font:16px/1.55 Manrope,system-ui,sans-serif;overflow-x:clip}
+.band{padding-block:clamp(28px,4vw,56px);padding-left:max(5vw,16px);padding-right:max(5vw,16px)}
+.wrap{max-width:1240px;margin:0 auto}
+h1{font-size:clamp(32px,5vw,50px);line-height:1.05;font-weight:800;margin:0 0 12px;letter-spacing:-.01em}
+h2{font-size:clamp(22px,3vw,30px);line-height:1.15;margin:0 0 14px;font-weight:800}
+h3{font-size:18px;margin:0 0 6px}
+p{max-width:70ch;margin:0 0 12px}
+.muted{color:var(--slate);font-size:14px}
+a{color:inherit}
+nav.scroll{display:flex;gap:18px;white-space:nowrap;border-bottom:1px solid var(--line);padding:12px max(5vw,16px);font-size:14px;font-weight:600}
+nav a{text-decoration:none;color:var(--slate)}nav a:hover{color:var(--ink)}
+.chart{display:grid;gap:8px;margin:18px 0 10px}
+.row{display:grid;grid-template-columns:minmax(0,190px) minmax(0,1fr) 52px;gap:12px;align-items:center;font-size:15px}
+.track{height:22px;background:var(--soft);border-radius:3px;overflow:hidden}
+.fill{height:100%;background:var(--bar)}
+.fill.o{background:var(--open)}
+.val{font-weight:700;text-align:right;font-variant-numeric:tabular-nums}
+.tag{font-size:13px;color:var(--slate);font-weight:600}
+.key{display:grid;grid-template-columns:repeat(auto-fit,minmax(min(100%,260px),1fr));gap:20px;margin-top:24px}
+.fig{background:var(--y);color:#101418;padding:20px 22px;border-radius:4px}
+.fig b{display:block;font-size:clamp(34px,5vw,48px);line-height:1;font-weight:800}
+.fig span{font-size:14px}
+.find{padding:20px 0}
+.find p{font-size:17px}
+.grid2{display:grid;grid-template-columns:repeat(auto-fit,minmax(min(100%,420px),1fr));gap:32px}
+table{border-collapse:collapse;width:100%;font-size:15px}
+th,td{text-align:left;padding:9px 10px;border-bottom:1px solid var(--line);vertical-align:top}
+th{font-size:13px;color:var(--slate);font-weight:700}
+td.n{font-variant-numeric:tabular-nums;font-weight:700;white-space:nowrap}
+.alt{background:var(--soft)}
+.pill{display:inline-block;font-size:12px;font-weight:700;padding:1px 8px;border-radius:20px;border:1px solid var(--line);color:var(--slate);white-space:nowrap}
+ol.rec{padding-left:20px;margin:0}ol.rec li{margin-bottom:8px;max-width:75ch}
+.legend{display:flex;gap:18px;flex-wrap:wrap;font-size:13px;color:var(--slate)}
+.legend i{display:inline-block;width:12px;height:12px;border-radius:2px;margin-right:6px;vertical-align:-1px}
+ul.src{padding-left:18px;font-size:14px}ul.src li{margin-bottom:4px}
+pre,.scroll{overflow-x:auto}.scroll a{flex:none}html{scroll-padding-top:72px}
+@media(max-width:600px){.row{grid-template-columns:minmax(0,120px) minmax(0,1fr) 44px;font-size:14px}table{font-size:13px}.stack thead{display:none}.stack tr{display:grid;padding-block:10px;border-bottom:1px solid var(--line)}.stack td{display:flow-root;border:0;padding:3px 0;padding-inline-start:8em;text-align:start}.stack td::before{content:attr(data-l);float:inline-start;width:7.5em;margin-inline-start:-8em;white-space:normal;color:var(--slate);font-weight:600}.stack td:empty{display:none}}
+</style>
+<script>new MutationObserver(()=>{for(const c of document.querySelectorAll('.stack td:not([data-l])')){let i=0,p=c;while(p=p.previousElementSibling)i+=p.colSpan;c.dataset.l=c.closest('table').rows[0].cells[i]?.textContent||''}}).observe(document,{childList:true,subtree:true})</script>
+</head>
+<body>
+
+<nav class="scroll">
+<a href="#top">Overview</a><a href="#closed">Closed models</a><a href="#open">Open models</a><a href="#mt">Translation models</a><a href="#ours">Our measurements</a><a href="#next">What to do next</a><a href="#sources">Sources</a>
+</nav>
+
+<section class="band" id="top"><div class="wrap">
+<h1>Gemini leads the closed models, Gemma 4 the open ones, and no one ranks Macedonian or Albanian directly</h1>
+<p class="muted">MK↔SQ translation project · RL team (r1) · 15 December 2026</p>
+
+<h3 style="margin-top:22px">Multilingual regional-knowledge exams, in-language accuracy, average over 91 languages (INCLUDE-2.0)</h3>
+<div class="legend"><span><i style="background:var(--bar)"></i>Closed</span><span><i style="background:var(--open)"></i>Open weights</span></div>
+<div class="chart" id="incl"></div>
+<p class="muted">Albanian (2,317 questions) and Macedonian (1,994) are in this benchmark, but the paper publishes only the 91-language average, not per-language scores. Source: INCLUDE-2.0, arXiv 2611.31255, Table 2 (2026 preprint, one version).</p>
+
+<div class="key">
+<div class="fig"><b>89.5% · 92.4%</b><span>GPT-4o on Albanian · Macedonian school and professional exams: the only published per-language scores for these two languages (INCLUDE, 2024, appendix table, read from an extracted summary)</span></div>
+<div class="find">
+<p><b>What the evidence says.</b> Neither language is in the big translation benchmarks (WMT24++, WMT25). The best signals are multilingual exam benchmarks that include both languages but report averages, one Macedonian benchmark suite, and our own scores. Every ranking below is therefore indirect.</p>
+<p><b>Bottom line.</b> Gemini 3.5 Flash is the strongest closed model, with GPT-5.5 close behind. Gemma 4-31B is the strongest open model, ahead of Gemma 3-27B and Qwen 3-32B. For Macedonian↔Albanian translation, our own TG-20 is the strongest open option we have measured.</p>
+</div>
+</div>
+</div></section>
+
+<section class="band alt" id="closed"><div class="wrap">
+<h2>Closed models: Gemini 3.5 Flash first, GPT-5.5 a close second</h2>
+<div class="scroll">
+<table class="stack">
+<thead><tr><th>Rank</th><th>Model</th><th>Evidence</th><th>Note</th></tr></thead>
+<tbody id="closedT"></tbody>
+</table>
+</div>
+<p class="muted" style="margin-top:12px">Newer Claude models (Opus 5.5, Fable 5.2) were not in INCLUDE-2.0. A commercial aggregator claims Claude Fable 5.2 tops a multilingual board, but I could not verify it, and it has no mk or sq breakdown.</p>
+</div></section>
+
+<section class="band" id="open"><div class="wrap">
+<h2>Open models: Gemma 4-31B leads general understanding; domestic-yak is the best small Macedonian model</h2>
+<div class="grid2">
+<div>
+<h3>General multilingual models</h3>
+<div class="scroll">
+<table class="stack">
+<thead><tr><th>Model</th><th>Size</th><th>mk / sq support</th><th>Evidence</th></tr></thead>
+<tbody id="openT"></tbody>
+</table>
+</div>
+</div>
+<div>
+<h3>Macedonian benchmark suite (7 tasks, average accuracy)</h3>
+<p class="muted">Commonsense reasoning and reading comprehension translated into Macedonian (PIQA, OBQA, WinoGrande, ARC-E/C, BoolQ, HellaSwag). arXiv 2506.09560, Table 3.</p>
+<div class="chart" id="mkbar"></div>
+<p class="muted">domestic-yak is Llama 3.1 8B with further training on Macedonian. In a 35-person native-speaker study it was preferred over Llama 3.1 70B 64% to 27% (fluency 4.6 vs 2.8 out of 5).</p>
+</div>
+</div>
+<p class="muted" style="margin-top:16px">I found no open model built for Albanian and no Albanian benchmark comparing models. TildeOpen-30B trained on about 6.7B unique Albanian tokens and 3.6B Macedonian tokens, but publishes no per-language scores.</p>
+</div></section>
+
+<section class="band alt" id="mt"><div class="wrap">
+<h2>Translation models: TranslateGemma is the only modern open option covering both languages well</h2>
+<div class="scroll">
+<table class="stack">
+<thead><tr><th>Model</th><th>Open?</th><th>mk</th><th>sq</th><th>Note</th></tr></thead>
+<tbody id="mtT"></tbody>
+</table>
+</div>
+</div></section>
+
+<section class="band" id="ours"><div class="wrap">
+<h2>Our measurements: fine-tuning lifted TranslateGemma-12B by 3–4 chrF++ on general text</h2>
+<p class="muted">FLORES_DEV chrF++ (higher is better), greedy decoding, native TranslateGemma prompt. Source: results/RESULTS.md and runs/QWEN-qwen4-14.</p>
+<div class="grid2">
+<div><h3>mk → sq</h3><div class="chart" id="o1"></div></div>
+<div><h3>sq → mk</h3><div class="chart" id="o2"></div></div>
+</div>
+<p>On Gazette legal text TG-20 reaches <b>76.3</b> chrF++ mk→sq and <b>88.9</b> sq→mk. The Qwen 4-14B row is a 20-sentence smoke test (95% interval 46.6–55.1 for mk→sq), too small to rank against TG-20's full-set scores.</p>
+</div></section>
+
+<section class="band alt" id="next"><div class="wrap">
+<h2>Next step: benchmark the shortlist on our own sets</h2>
+<p>Published numbers can't settle Macedonian↔Albanian. The repo already scores outside models exactly like ours (<code>src/eval/benchmark_qwen.py</code>, <code>src/eval/benchmark_google_translate.py</code>: COMET-22, chrF++, wrong-language rate, bootstrap intervals). Suggested candidates, in priority order:</p>
+<ol class="rec">
+<li><b>Gemini 3.5 Flash</b> and <b>GPT-5.5</b>: the closed ceiling, and candidates for judge or reference models.</li>
+<li><b>Gemma 4-31B</b>: the strongest open general model; also a candidate RL judge.</li>
+<li><b>Google Translate</b>: the commercial baseline; the script exists.</li>
+<li><b>Qwen 3.5-27B</b>, finishing the <b>Qwen 4-14B</b> run: strong open models, and the team already serves Qwen.</li>
+<li><b>TildeOpen-30B</b>: the only open model with Macedonian as a focus language at this size.</li>
+<li><b>NLLB-200 3.3B</b> or <b>MADLAD-400 10B</b>: cheap classic translation baselines covering both languages.</li>
+</ol>
+</div></section>
+
+<section class="band" id="sources"><div class="wrap">
+<h2>Sources and caveats</h2>
+<ul class="src">
+<li>INCLUDE-2.0 (2026, EMNLP preprint): <a href="https://arxiv.org/html/2611.31255">arxiv.org/html/2611.31255</a>. Overall averages verbatim; no mk/sq per-language scores in the text.</li>
+<li>INCLUDE (ICLR 2025): <a href="https://arxiv.org/html/2411.19799">arxiv.org/html/2411.19799</a>. GPT-4o per-language table taken from an extracted summary of the appendix; check before quoting externally.</li>
+<li>Macedonian foundation model, domestic-yak: <a href="https://arxiv.org/html/2506.09560">arxiv.org/html/2506.09560</a></li>
+<li>TildeOpen LLM: <a href="https://arxiv.org/html/2603.08182">arxiv.org/html/2603.08182</a> · <a href="https://huggingface.co/TildeAI/TildeOpen-30b">model card</a></li>
+<li>WMT24++ (no sq or mk): <a href="https://arxiv.org/html/2502.12404">arxiv.org/html/2502.12404</a> · WMT25 findings: <a href="https://aclanthology.org/2025.wmt-1.22/">aclanthology.org/2025.wmt-1.22</a></li>
+<li>X-ALMA (covers mk, not sq): <a href="https://arxiv.org/pdf/2410.03115">arxiv.org/pdf/2410.03115</a> · TranslateGemma: <a href="https://arxiv.org/abs/2601.09012">arxiv.org/abs/2601.09012</a></li>
+<li>Our own scores: results/RESULTS.md, results/*-scores.json, runs/QWEN-qwen4-14/eval/final/scores.json</li>
+</ul>
+<p class="muted">Not verified: aggregator leaderboards (BenchLM and similar), and EuroLLM-22B's full language list (it may not include mk or sq). Gemini 2.5 Pro topped WMT25 overall, but mk and sq were not tested there.</p>
+</div></section>
+
+<script>
+{
+const esc=s=>String(s).replace(/[&<>"']/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]));
+const bars=(id,data,max,dec)=>{document.getElementById(id).innerHTML=data.map(([n,v,o,t])=>`<div class="row"><div>${esc(n)}${t?` <span class="tag">${esc(t)}</span>`:''}</div><div class="track"><div class="fill${o?' o':''}" style="width:${(v/max*100).toFixed(1)}%"></div></div><div class="val">${v.toFixed(dec)}</div></div>`).join('')};
+
+bars('incl',[
+['Gemini 3.5 Flash',79.7,0],['GPT-5.5',77.5,0],['Claude Opus 4.7',74.5,0],['GPT-5.4-mini',70.1,0],
+['Gemma 4-31B',67.3,1],['Gemma 3-27B',59.9,1],['Qwen 3-32B',58.6,1],['Qwen 3.5-27B',58.3,1],['Qwen 3-14B',57.3,1],['Llama 3.1-70B',54.5,1],['Aya Expanse-32B',48.0,1],['Apertus-70B',38.5,1]
+],100,1);
+
+bars('mkbar',[
+['Llama 3.3 70B',0.545,1],['domestic-yak 8B',0.535,1,'Macedonian'],['MKLLM 7B',0.510,1,'Macedonian'],['Mistral Nemo 12B',0.493,1],['Llama 3.1 8B',0.467,1],['Mistral 7B',0.462,1],['Qwen 2.5 7B',0.439,1]
+],0.6,3);
+
+bars('o1',[['TG-20 (ours)',52.71,1],['TG-10 (ours)',52.73,1],['TranslateGemma-12B base',49.37,1],['Qwen 4-14B',50.86,1,'n=20']],60,1);
+bars('o2',[['TG-20 (ours)',55.57,1],['TG-10 (ours)',55.32,1],['TranslateGemma-12B base',51.27,1]],60,1);
+
+const rows=(id,data)=>{document.getElementById(id).innerHTML=data.map(r=>`<tr>${r.map(c=>`<td>${c}</td>`).join('')}</tr>`).join('')};
+
+rows('closedT',[
+['1','<b>Gemini 3.5 Flash</b> (Google)','79.7 on INCLUDE-2.0; best in-language model in 55 of 91 languages','Gemini 2.5 Pro was the top overall system at WMT25 (mk and sq not tested)'],
+['2','<b>GPT-5.5</b> (OpenAI)','77.5 on INCLUDE-2.0','Close to Gemini when questions are asked in English (71.3 vs 71.2)'],
+['3','<b>Claude Opus 4.7</b> (Anthropic)','74.5 on INCLUDE-2.0','Newer Claude models untested on mk/sq'],
+['—','GPT-4o (older reference)','Albanian 89.5%, Macedonian 92.4% (INCLUDE 2024)','The only per-language numbers published'],
+['—','Google Translate','No published mk/sq scores found','Benchmark script ready in the repo']
+]);
+
+rows('openT',[
+['<b>Gemma 4-31B</b> (Google)','31B','Multilingual','Best open model on INCLUDE-2.0: 67.3'],
+['<b>Gemma 3-27B / 12B</b>','12–27B','Multilingual','59.9 (27B); the base of TranslateGemma'],
+['<b>Qwen 3-32B / 3.5-27B</b>','27–32B','Both listed','58.6 / 58.3 on INCLUDE-2.0'],
+['<b>TildeOpen-30B</b> (Tilde)','30B','mk focus, sq secondary','34 European languages; no per-language scores'],
+['<b>Llama 3.3-70B</b> (Meta)','70B','Multilingual','Best average on the Macedonian suite: 0.545'],
+['<b>domestic-yak-8B</b> (LVSTCK)','8B','Macedonian only','0.535; native speakers prefer it over Llama 3.1-70B'],
+['<b>MKLLM-7B</b>','7B','Macedonian only','0.510']
+]);
+
+rows('mtT',[
+['<b>TranslateGemma 4B / 12B / 27B</b>','Yes','Yes','Yes','Our base. 12B base: 49.4 / 51.3 chrF++ on FLORES; our TG-20: 52.7 / 55.6'],
+['<b>NLLB-200 3.3B</b> (Meta)','Yes','Yes','Yes','Older dedicated MT model, 200 languages'],
+['<b>MADLAD-400 10B</b> (Google)','Yes','Yes','Yes','Older dedicated MT model, 400+ languages'],
+['<b>X-ALMA</b>','Yes','Yes','No','Best documented preference-tuned MT; en→mk 37.6 BLEU on FLORES'],
+['Hunyuan-MT, Seed-X, Tower+','Yes','No','No','Strong MT models, but mk and sq are not among their languages']
+].map(r=>r.map((c,i)=>(i==2||i==3)?`<span class="pill">${c}</span>`:c)));
+}
+</script>
+</body>
+</html>
