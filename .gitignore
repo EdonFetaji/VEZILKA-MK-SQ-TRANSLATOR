@@ -46,3 +46,11 @@ graphify-out/
 # ── Loader disk cache (src/datasets): arrow files + sidecars ──
 data/cache/
 
+
+# ── RL stage (src/rl): API keys and the LLM-judge cache ──
+.env.*
+*judge_cache*
+*.sqlite
+
+# ── Diploma thesis drafts, mentor emails and notes (local only) ──
+thesis/

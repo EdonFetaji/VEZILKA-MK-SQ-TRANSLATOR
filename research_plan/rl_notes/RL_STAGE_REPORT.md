@@ -4,6 +4,34 @@
 
 ---
 
+> **DEADLINE UPDATE (2026-12-16):** defence 12-19, so RL training must finish 12-18. The judge API key is revoked.
+> - GRPO runs with **gates + chrF + MetricX only** (`judges.enabled=false`); no adding judges mid-run.
+> - No offline variance filter. Cheap pre-filter instead: drop segments under 5 words, titles, number-only rows and exact duplicates. Optionally, one greedy TG-20 pass to drop rows with chrF ≥ 95 against the reference.
+> - Weights (r2): legal chrF 1.0 / MetricX 0.5; general chrF 0.75–1.0 / MetricX 1.0.
+> - The number, length and repetition gates are essential. Watch len_ratio and held-out COMET-22 at every eval.
+> - ARPO only if time remains.
+>
+> **Scope decision (2026-12-16, user):** one GRPO run of about a day, from TG-20, **plus one ARPO baseline run (≈half a day)**. No learning-rate sweep, no multi-week programme. Sections below that describe the LR sweep or the longer timeline are background only.
+> **ARPO baseline:**
+> - Same source pool and the same TG-20 samples (the 8 per source already generated for the variance filter) as GRPO.
+> - Same combined reward to choose best vs worst per source. LoRA r32, one epoch, one config.
+> - Implementation: a ≈30-line subclass of TRL 1.19's `trl.experimental` CPOTrainer (TRL pinned).
+>   - ARPO in the paper's form: τ = min(exp(1.5·z) − 1, 1), detached and clamped to [0, 1]; β = 0.1; NLL on the chosen translation.
+>   - X-ALMA's released code uses different constants (c1 = 0.9, c2 = 0.4, no lower clamp); noted in a code comment.
+>   - CPO (τ ≡ 1) stays available as a single flag.
+> - **Caveat:** it gets one config while GRPO's LR was chosen with more care, so a narrow GRPO win is weak evidence.
+> **Must-do before the run** (cheap, and they keep the one run from being wasted):
+> 1. Container check on the Spark: vLLM version accepted by TRL 1.19; time one 256-translation step with the judges.
+> 2. Reward fixes: no free pass for looping or truncated outputs (penalise instead of masking), a minimum-spread rule before per-judge normalising, number check calibrated on references first.
+> 3. Log how often the two LLM judges agree. If it's near zero, drop that term mid-run rather than paying for it.
+> 4. TG-20 baseline from the current eval-all (COMET + test sets).
+> **Single-run settings (r1, 2026-12-16; these override §3.2 and r1_gb10_feasibility.md §5):**
+> - LoRA r32/α64, **LR 5e-6**, constant after 20 warm-up steps. LoRA needs ≈10× the full fine-tuning LR; 2e-6 alone risks a day of barely moving.
+> - **KL β = 1e-3 from the start.** Nobody watches the run, so the brake stays on. It costs ≈15% slower steps and no extra memory.
+> - Checkpoint every 50 steps. Pick the final one on the held-out L_FRESH editions + FLORES_DEV, using chrF++/COMET.
+> - **Fallback:** if the smoke test shows KL > ≈0.1 or a length ratio outside 0.9–1.1 within 100 steps, use LR 2e-6.
+> **After the run:** blend RL with TG-20 (0.5/0.7/0.9), then one paired comparison against TG-20 on GAZ_TEST and FLORES_DEVTEST.
+
 ## 1. What we are doing, in one paragraph
 
 We start from **TG-20**, our best model, and let it practise translating. For each source sentence it writes 8 slightly different translations. Judges score them. The model is then nudged toward the better translations and away from the worse ones. Over a few hundred rounds it learns what "better" means for our judges. The goal is a model that is **stronger on legal (Gazette) text, more fluent, and no worse on general text** than any earlier checkpoint.

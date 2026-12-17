@@ -593,6 +593,25 @@ def evaluate_model(run_id: str, model: str, revision: str | None, out: Path, set
     return scores
 
 
+def pushed_model_dir(run_id: str, download=None) -> Path | None:
+    """The run's pushed ``<folder>/model`` (snapshot at its pinned commit, from ``pipeline_state.json``; without a
+    state entry: the public repo's ``<run_id>/model`` at main). None if there are no pushed weights."""
+    from huggingface_hub import snapshot_download
+
+    download = download or snapshot_download
+    info = hub.load_state().get("runs", {}).get(run_id, {})
+    if info and not info.get("weights_pushed", True):
+        return None
+    repo, folder, rev = info.get("repo") or hub.PUBLIC_REPO, info.get("folder") or run_id, info.get("commit")
+    try:
+        root = Path(download(repo, repo_type="model", revision=rev, allow_patterns=[f"{folder}/model/*"]))
+    except Exception as e:  # noqa: BLE001 (offline, no access)
+        print(f"WARNING {run_id}: pushed weights not downloadable from {repo} ({type(e).__name__}: {e})")
+        return None
+    d = root / folder / "model"
+    return d if (d / "config.json").exists() else None
+
+
 def evaluate(cfg: RunConfig, point: str = "final", force: bool = False, redo: bool = False,
              batch_size: int | None = None) -> dict[str, Any] | None:
     """Score a finished run's ``model/`` on its decoded dev sets; log the summary to its W&B run."""
@@ -601,8 +620,12 @@ def evaluate(cfg: RunConfig, point: str = "final", force: bool = False, redo: bo
     rd = hub.run_dir(cfg)
     model = rd / "model"
     if not (model / "config.json").exists():
-        print(f"WARNING evaluate({cfg.run_id}): no {model}; nothing to score")
-        return None
+        pushed = pushed_model_dir(cfg.run_id)  # local model/ deleted after the push: use the pushed weights
+        if pushed is None:
+            print(f"WARNING evaluate({cfg.run_id}): no {model} and no pushed weights; nothing to score")
+            return None
+        print(f"{cfg.run_id}: no local {model}; using the pushed weights {pushed}")
+        model = pushed
     step = hub._read_json(rd / "status.json").get("step")
     scores = evaluate_model(cfg.run_id, str(model), None, rd / "eval" / point, decoded_sets(cfg), force, step,
                             redo, batch_size)
@@ -612,6 +635,14 @@ def evaluate(cfg: RunConfig, point: str = "final", force: bool = False, redo: bo
 
 
 def cmd_eval(args: argparse.Namespace) -> int:
+    from src.rl.registry import is_rl_id, model_dir
+
+    if is_rl_id(args.run):  # RL checkpoint / blend (src/rl): a merged model at <rl out_dir>/<id>/model
+        out = hub.RUNS_DIR / args.run / "eval" / args.point
+        sets = args.sets or decoded_sets()
+        return 0 if evaluate_model(args.run, str(model_dir(args.run)), None, out, sets, args.force,
+                                   redo=getattr(args, "redo", False),
+                                   batch_size=getattr(args, "batch_size", None)) else 1
     if args.run == BASE_RUN:
         model, rev = base_model()
         out = hub.RUNS_DIR / BASE_RUN / "eval" / args.point
@@ -629,18 +660,30 @@ def eval_dir(rid: str) -> Path:
     return hub.RUNS_DIR / rid / "eval" / "final"
 
 
-def publish_eval(rids: tuple[str, ...] = EVAL_ALL) -> list[str]:
+def publish_eval(rids: tuple[str, ...] = EVAL_ALL, publish_selection: bool = True) -> list[str]:
     """Upload each scored model's ``eval/final/`` to ``<folder>/eval/final/`` in the HF repo it was pushed to
     (``runs/pipeline_state.json``; TG-00 goes to the public repo), and ``final_selection.json`` to the public
     repo's root. Adds files only: no folder delete, no history squash, no weights. Returns the models not
     published."""
     from huggingface_hub import HfApi
 
+    from src.rl.registry import is_rl_id
+
     api, state, skipped = HfApi(), hub.load_state(), []
     for rid in rids:
         d = eval_dir(rid)
         if not (d / "scores.json").exists():
             skipped.append(rid)
+            continue
+        if is_rl_id(rid):  # RL models go to the private RL repo (src/rl/publish.py), never the TG repos
+            try:
+                from src.rl import config as rl_config
+                from src.rl.publish import publish as rl_publish
+
+                rl_publish(rl_config.load(), rid, with_weights=False, api=api)
+            except Exception as e:  # noqa: BLE001
+                print(f"WARNING publish {rid} failed ({type(e).__name__}: {e})")
+                skipped.append(rid)
             continue
         r = state.get("runs", {}).get(rid, {})
         repo, folder = (hub.PUBLIC_REPO, BASE_RUN) if rid == BASE_RUN else (r.get("repo"), r.get("folder", rid))
@@ -656,7 +699,7 @@ def publish_eval(rids: tuple[str, ...] = EVAL_ALL) -> list[str]:
             print(f"WARNING publish {rid} failed ({type(e).__name__}: {e})")
             skipped.append(rid)
     sel = hub.RUNS_DIR / "final_selection.json"
-    if sel.exists():
+    if publish_selection and sel.exists():
         try:
             api.upload_file(path_or_fileobj=str(sel), path_in_repo="final_selection.json", repo_id=hub.PUBLIC_REPO,
                             repo_type="model", commit_message="Eval: final_selection.json")
@@ -672,7 +715,8 @@ def cmd_eval_all(args: argparse.Namespace) -> int:
     ``--force`` decodes and rescores every model from scratch. Then every result is published to the HF
     repo the model was pushed to (``publish_eval``; ``--no-publish`` to skip)."""
     failed = []
-    for rid in EVAL_ALL:
+    models = EVAL_ALL + tuple(r for r in (getattr(args, "extra", None) or []) if r not in EVAL_ALL)
+    for rid in models:
         have = set(hub._read_json(eval_dir(rid) / "scores.json").get("sets", {}))
         need = {f"{s}.{d}" for s in decoded_sets() for d in ("mk-sq", "sq-mk")}
         if not args.force and need <= have:
@@ -680,14 +724,14 @@ def cmd_eval_all(args: argparse.Namespace) -> int:
             continue
         print(f"== eval {rid}")
         ns = argparse.Namespace(run=rid, point="final", sets=None, force=True, redo=args.force,
-                                batch_size=args.batch_size)
+                                batch_size=getattr(args, "batch_size", None))
         if cmd_eval(ns) != 0:
             failed.append(rid)
     if failed:
         print(f"WARNING eval failed for {failed}; selecting among the rest")
-    rc = cmd_select_best(argparse.Namespace())
+    rc = cmd_select_best(argparse.Namespace(extra=list(models[len(EVAL_ALL):])))
     if not getattr(args, "no_publish", False):
-        publish_eval()
+        publish_eval(models, publish_selection=len(models) == len(EVAL_ALL))  # RL runs: nothing to the public repo
     return rc
 
 
@@ -696,15 +740,18 @@ def cmd_select_best(args: argparse.Namespace) -> int:
     from src.eval import report
     from src.eval.metrics import N_BOOT_REPORT
 
-    dirs = {rid: eval_dir(rid) for rid in EVAL_ALL if (eval_dir(rid) / "scores.json").exists()}
-    absent = [rid for rid in EVAL_ALL if rid not in dirs]
+    extra = tuple(r for r in (getattr(args, "extra", None) or []) if r not in EVAL_ALL)
+    models = EVAL_ALL + extra  # extra: RL checkpoints / blends; like the arms, they must pass the retention rule
+    dirs = {rid: eval_dir(rid) for rid in models if (eval_dir(rid) / "scores.json").exists()}
+    absent = [rid for rid in models if rid not in dirs]
     if absent:
         print(f"note: not scored, left out: {absent}")
-    res = report.select_best(dirs, set(ARMS), n_boot=N_BOOT_REPORT)
+    res = report.select_best(dirs, set(ARMS) | set(extra), n_boot=N_BOOT_REPORT)
     res["scores"] = {rid: report.flat(hub._read_json(d / "scores.json")) for rid, d in dirs.items()}
     res["terms"] = {rid: hub._read_json(d / "scores.json").get("terms", {}) for rid, d in dirs.items()}
     res["created"] = datetime.now(UTC).isoformat(timespec="seconds")
-    out = hub.RUNS_DIR / "final_selection.json"
+    # with RL extras: runs/rl_selection.json; final_selection.json (the published SFT selection) is never overwritten
+    out = hub.RUNS_DIR / ("rl_selection.json" if extra else "final_selection.json")
     out.write_text(json.dumps(res, indent=2) + "\n")
     cols = ("chrf++", "bleu", "comet22", "copy_rate", "wrong_lang_rate", "len_drift", "number_fidelity",
             "negation_agree")
@@ -1090,7 +1137,7 @@ def main(argv: list[str] | None = None) -> int:
     p.add_argument("--force", action="store_true", help="rebuild even if the frozen file exists")
     p.set_defaults(fn=cmd_freeze)
 
-    p = sub.add_parser("eval", help="decode + score a finished run (or TG-00, the base model) -> eval/<point>/scores.json")
+    p = sub.add_parser("eval", help="decode + score a finished run, TG-00 (the base model) or an RL-<id> model -> eval/<point>/scores.json")
     p.add_argument("run")
     p.add_argument("--point", default="final")
     p.add_argument("--sets", nargs="+", default=None, help="TG-00 only (default FLORES_DEV)")
@@ -1106,9 +1153,12 @@ def main(argv: list[str] | None = None) -> int:
                    help="decode batch size; a batch that runs out of GPU memory is halved and retried (default 128)")
     p.add_argument("--no-publish", action="store_true",
                    help="do not upload the eval results to the HF repos the models were pushed to")
+    p.add_argument("--extra", nargs="+", default=[], metavar="RL-ID",
+                   help="also evaluate these RL models (src/rl: <rl out_dir>/<id>/model), e.g. RL-GRPO RL-GRPO-b0.7")
     p.set_defaults(fn=cmd_eval_all)
 
     p = sub.add_parser("select-best", help="pick the RL base on dev (FLORES_DEV + GAZ_DEV) -> runs/final_selection.json")
+    p.add_argument("--extra", nargs="+", default=[], metavar="RL-ID", help="also rank these RL models")
     p.set_defaults(fn=cmd_select_best)
 
     p = sub.add_parser("size-check", help="pick the TG-10 endpoint from the decoded FLORES_DEV outputs")

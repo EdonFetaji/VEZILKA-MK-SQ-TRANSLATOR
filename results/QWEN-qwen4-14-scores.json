@@ -1,0 +1,238 @@
+{
+  "sets": {
+    "FLORES_DEV.mk-sq": {
+      "n": 997,
+      "bootstrap": {
+        "n_boot": 10000,
+        "unit": "segment"
+      },
+      "bleu": {
+        "score": 23.7136,
+        "ci95": [
+          22.8036,
+          24.5588
+        ]
+      },
+      "chrf++": {
+        "score": 50.5231,
+        "ci95": [
+          49.8835,
+          51.1628
+        ]
+      },
+      "copy_rate": {
+        "score": 0.0,
+        "ci95": [
+          0.0,
+          0.0
+        ]
+      },
+      "number_fidelity": {
+        "score": 0.9404,
+        "ci95": [
+          0.9069,
+          0.9697
+        ]
+      },
+      "negation_agree": {
+        "score": 0.8551,
+        "ci95": [
+          0.7943,
+          0.9118
+        ]
+      },
+      "len_ratio_hyp_src": {
+        "score": 1.0814,
+        "ci95": [
+          1.0739,
+          1.0897
+        ]
+      },
+      "len_ratio_ref_src": {
+        "score": 1.0791,
+        "ci95": [
+          1.0703,
+          1.0881
+        ]
+      },
+      "len_drift": {
+        "score": 1.0021,
+        "ci95": [
+          0.9934,
+          1.0112
+        ]
+      },
+      "signatures": {
+        "bleu": "nrefs:1|case:mixed|eff:no|tok:13a|smooth:exp|version:2.6.0",
+        "chrf++": "nrefs:1|case:mixed|eff:yes|nc:6|nw:2|space:no|version:2.6.0"
+      }
+    },
+    "FLORES_DEV.sq-mk": {
+      "n": 997,
+      "bootstrap": {
+        "n_boot": 10000,
+        "unit": "segment"
+      },
+      "bleu": {
+        "score": 22.9237,
+        "ci95": [
+          22.0338,
+          23.7997
+        ]
+      },
+      "chrf++": {
+        "score": 52.8445,
+        "ci95": [
+          52.1709,
+          53.4944
+        ]
+      },
+      "copy_rate": {
+        "score": 0.0,
+        "ci95": [
+          0.0,
+          0.0
+        ]
+      },
+      "number_fidelity": {
+        "score": 0.8909,
+        "ci95": [
+          0.8475,
+          0.9315
+        ]
+      },
+      "negation_agree": {
+        "score": 0.8699,
+        "ci95": [
+          0.8146,
+          0.9225
+        ]
+      },
+      "len_ratio_hyp_src": {
+        "score": 0.9871,
+        "ci95": [
+          0.9816,
+          0.9926
+        ]
+      },
+      "len_ratio_ref_src": {
+        "score": 0.9267,
+        "ci95": [
+          0.919,
+          0.9343
+        ]
+      },
+      "len_drift": {
+        "score": 1.0652,
+        "ci95": [
+          1.0573,
+          1.0732
+        ]
+      },
+      "signatures": {
+        "bleu": "nrefs:1|case:mixed|eff:no|tok:13a|smooth:exp|version:2.6.0",
+        "chrf++": "nrefs:1|case:mixed|eff:yes|nc:6|nw:2|space:no|version:2.6.0"
+      }
+    },
+    "FLORES_DEVTEST.mk-sq": {
+      "n": 1012,
+      "bootstrap": {
+        "n_boot": 10000,
+        "unit": "segment"
+      },
+      "bleu": {
+        "score": 24.3805,
+        "ci95": [
+          23.4927,
+          25.2261
+        ]
+      },
+      "chrf++": {
+        "score": 51.2919,
+        "ci95": [
+          50.6677,
+          51.9299
+        ]
+      },
+      "copy_rate": {
+        "score": 0.0,
+        "ci95": [
+          0.0,
+          0.0
+        ]
+      },
+      "number_fidelity": {
+        "score": 0.935,
+        "ci95": [
+          0.899,
+          0.9665
+        ]
+      },
+      "negation_agree": {
+        "score": 0.878,
+        "ci95": [
+          0.8256,
+          0.9264
+        ]
+      },
+      "len_ratio_hyp_src": {
+        "score": 1.0673,
+        "ci95": [
+          1.0609,
+          1.0735
+        ]
+      },
+      "len_ratio_ref_src": {
+        "score": 1.067,
+        "ci95": [
+          1.059,
+          1.075
+        ]
+      },
+      "len_drift": {
+        "score": 1.0003,
+        "ci95": [
+          0.9929,
+          1.0077
+        ]
+      },
+      "signatures": {
+        "bleu": "nrefs:1|case:mixed|eff:no|tok:13a|smooth:exp|version:2.6.0",
+        "chrf++": "nrefs:1|case:mixed|eff:yes|nc:6|nw:2|space:no|version:2.6.0"
+      }
+    }
+  },
+  "terms": {},
+  "negation_markers": {
+    "mk": [
+      "не",
+      "ни",
+      "нема"
+    ],
+    "sq": [
+      "nuk",
+      "s'",
+      "mos",
+      "jo"
+    ]
+  },
+  "errors": {
+    "FLORES_DEV.mk-sq/comet22": "no COMET output",
+    "FLORES_DEV.sq-mk/comet22": "no COMET output",
+    "FLORES_DEVTEST.mk-sq/comet22": "no COMET output",
+    "wrong_lang_rate": "OpenLID unavailable",
+    "terms": "no lexicon (freeze V and the VERBIS / media-literacy data)"
+  },
+  "run_id": "QWEN-qwen4-14",
+  "model": "qwen4-14 via LiteLLM (https://litellm.vezilka.ai/v1)",
+  "decoding": {
+    "engine": "OpenAI-compatible chat completions (LiteLLM)",
+    "model": "qwen4-14",
+    "temperature": 0.0,
+    "max_tokens": 32768,
+    "thinking": true,
+    "prompt": "TranslateGemma instruction (user turn of google/translategemma-12b-it@d1b225e1caa17f1ddc7e62065d8637d0923f34e2 chat template)",
+    "concurrency": 1
+  },
+  "note": "rescored by results_report on the complete hyps files only; chrF++/BLEU, no COMET"
+}

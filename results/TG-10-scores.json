@@ -1,0 +1,140 @@
+{
+  "run_id": "TG-10",
+  "point": "final",
+  "model": "/home/edon.fetaji/VEZILKA-MK-SQ-TRANSLATOR/runs/TG-10/model",
+  "revision": null,
+  "step": 4561,
+  "decoding": {
+    "engine": "transformers.generate (the CSV names vLLM; vLLM pins its own torch)",
+    "do_sample": false,
+    "dtype": "bfloat16",
+    "attn_implementation": "sdpa",
+    "max_new_tokens": "min(1024, 2 * source_tokens + 32)",
+    "stop": [
+      "<eos>",
+      "<end_of_turn>"
+    ],
+    "prompt": "TranslateGemma native chat template (TranslationTask.format), same as training"
+  },
+  "decode_seconds": 897.6,
+  "git": "eefe0c9105b28ab43e311493c3582035231b23f1",
+  "created": "2026-12-01T08:57:32+00:00",
+  "sets": {
+    "FLORES_DEV.mk-sq": {
+      "n": 997,
+      "bleu": {
+        "score": 27.1043,
+        "ci95": [
+          26.2071,
+          27.9578
+        ]
+      },
+      "chrf++": {
+        "score": 52.73,
+        "ci95": [
+          52.0684,
+          53.4019
+        ]
+      },
+      "copy_rate": {
+        "score": 0.0,
+        "ci95": [
+          0.0,
+          0.0
+        ]
+      },
+      "wrong_lang_rate": {
+        "score": 0.0,
+        "ci95": [
+          0.0,
+          0.0
+        ]
+      },
+      "len_ratio_hyp_src": {
+        "score": 1.0236,
+        "ci95": [
+          1.0162,
+          1.0308
+        ]
+      },
+      "len_ratio_ref_src": {
+        "score": 1.0791,
+        "ci95": [
+          1.07,
+          1.0881
+        ]
+      },
+      "len_drift": {
+        "score": 0.9485,
+        "ci95": [
+          0.9406,
+          0.9566
+        ]
+      },
+      "signatures": {
+        "bleu": "nrefs:1|case:mixed|eff:no|tok:13a|smooth:exp|version:2.6.0",
+        "chrf++": "nrefs:1|case:mixed|eff:yes|nc:6|nw:2|space:no|version:2.6.0"
+      }
+    },
+    "FLORES_DEV.sq-mk": {
+      "n": 997,
+      "bleu": {
+        "score": 28.0996,
+        "ci95": [
+          27.0621,
+          29.0498
+        ]
+      },
+      "chrf++": {
+        "score": 55.3161,
+        "ci95": [
+          54.5257,
+          56.0909
+        ]
+      },
+      "copy_rate": {
+        "score": 0.0,
+        "ci95": [
+          0.0,
+          0.0
+        ]
+      },
+      "wrong_lang_rate": {
+        "score": 0.0,
+        "ci95": [
+          0.0,
+          0.0
+        ]
+      },
+      "len_ratio_hyp_src": {
+        "score": 0.9323,
+        "ci95": [
+          0.9248,
+          0.9396
+        ]
+      },
+      "len_ratio_ref_src": {
+        "score": 0.9267,
+        "ci95": [
+          0.9191,
+          0.9346
+        ]
+      },
+      "len_drift": {
+        "score": 1.0061,
+        "ci95": [
+          0.9968,
+          1.0148
+        ]
+      },
+      "signatures": {
+        "bleu": "nrefs:1|case:mixed|eff:no|tok:13a|smooth:exp|version:2.6.0",
+        "chrf++": "nrefs:1|case:mixed|eff:yes|nc:6|nw:2|space:no|version:2.6.0"
+      }
+    }
+  },
+  "errors": {
+    "FLORES_DEV.mk-sq/comet22": "ModuleNotFoundError: No module named 'pkg_resources'",
+    "FLORES_DEV.sq-mk/comet22": "ModuleNotFoundError: No module named 'pkg_resources'"
+  }
+}

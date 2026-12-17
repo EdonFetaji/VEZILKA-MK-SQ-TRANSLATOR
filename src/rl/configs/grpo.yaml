@@ -1,0 +1,148 @@
+# RL stage (research_plan/rl_notes/RL_STAGE_REPORT.md, top box): one GRPO run from TG-20, then an ARPO baseline.
+# Paths are relative to the repo root unless absolute. Every path and secret can be overridden by an env var
+# (see src/rl/config.py: RL_OUT_DIR, RL_POLICY_MODEL, RL_PROCESSOR, ...). API keys are never read from here.
+
+run_id: RL-GRPO            # eval-all / select-best name: runs/<out_dir>/<run_id>/model after merge
+out_dir: runs/rl           # env RL_OUT_DIR
+seed: 1
+
+policy:
+  model: runs/TG-20/model                 # env RL_POLICY_MODEL (local dir or hub id)
+  revision: null
+  processor: google/translategemma-12b-it # env RL_PROCESSOR: chat template + tokenizer (as decode.py)
+  processor_revision: d1b225e1caa17f1ddc7e62065d8637d0923f34e2
+  attn_implementation: sdpa
+
+data:
+  holdout_issues: 40         # whole L_FRESH issues kept aside (judge tests, monitoring, final pick); seeded
+  legal_rows: 8000           # GRPO training rows (written straight to grpo_train.jsonl; no offline variance filter)
+  general_rows: 4000         # legal:general = 2:1
+  legal_mk_sq_share: 0.65    # direction mix: legal 65/35, general 50/50
+  general_mk_sq_share: 0.50
+  general_sources: [SETIMES, TED2020, ELRC-5067-SciPar, GlobalVoices, EUbookshop]
+  include_qed: false         # QED excluded by default (spot-check: much of it MT or misaligned)
+  min_src_words: 5
+  max_src_tokens: 140        # source cap so 320 output tokens cover the translation
+  decontam_ngram: 8          # drop rows sharing any 8-word n-gram with an eval set (either side)
+  ref_filter: null           # e.g. {column: cometkiwi22, higher_is_better: true, drop_worst_frac: 0.10}; open decision 3
+  min_letter_share: 0.5      # pre-filter: drop number-/formula-only rows (letters < this share of non-space chars)
+  train_rows: 12000          # cap for the optional variance-filter path (sample.py --stage filter)
+  greedy_filter: {enabled: false, max_chrf: 95.0}   # optional: one greedy TG-20 pass drops rows it already
+                                                   # translates at chrF >= max_chrf (python -m src.rl.sample --stage greedy)
+
+sample:                      # TG-20 writes G translations per source (ARPO pairs on a subset: --n-sources 3000)
+  num_samples: 8
+  temperature: 0.9
+  top_p: 0.95
+  max_new_tokens: 320
+  batch_size: 64
+  use_vllm: true             # falls back to transformers.generate if vLLM is missing
+  judges: false              # score samples with chrF + MetricX only (cheap); true = full combined reward
+  min_chrf_spread: 3.0       # keep a source if its 8 samples differ by >= this chrF ...
+  min_metricx_spread: 1.0    # ... or by >= this MetricX, or if some pass and some fail the gates
+
+reward:
+  weights:                   # per-domain weights on the group z-scores
+    legal:   {chrf: 1.0, metricx: 0.5, judge: 0.5}
+    general: {chrf: 0.75, metricx: 1.0, judge: 0.5}
+  min_spread: {chrf: 2.0, metricx: 0.5, judge: 1.0}   # z = (x - mean) / max(std, min_spread)
+  gate_floor_margin: 1.0     # gated item = lowest passing reward - margin
+  gate_floor_none_pass: -3.0 # ... or this when no item in the group passes
+  number_mode: penalty       # penalty | gate | off (calibrate on references first: src/rl/scripts/calibrate.py)
+  number_penalty: 1.0        # subtracted after weighting when the numbers differ
+  langid_mode: off           # gate | off; gate only after calibration (13-15% flagged on Gazette outputs)
+  langid_min_words: 5
+  length_ratio: [0.33, 3.0]  # hypothesis/source character ratio outside this = gate fail
+  skip_step_fail_frac: 0.10  # > this fraction of judge calls failed in a step -> the judge term is dropped for that step
+  max_judge_skips: 5         # that many dropped steps in a row -> judges switched off for the rest of the run
+  metricx:
+    enabled: true
+    model: google/metricx-24-hybrid-xl-v2p6
+    tokenizer: google/mt5-xl
+    batch_size: 16
+    max_input_tokens: 1536
+
+judges:
+  enabled: false             # deadline default (key revoked): no LLM-judge term; true needs LITELLM_* + JUDGE_*_MODEL
+  coverage: 1.0              # fraction of groups judged per step (others: chrF + MetricX only)
+  base_url_env: LITELLM_BASE_URL
+  api_key_env: LITELLM_API_KEY
+  cache: runs/rl/judge_cache.sqlite   # env RL_JUDGE_CACHE; results only, never keys
+  timeout_s: 120
+  retries: 4
+  max_tokens: 400
+  circuit_breaker: {failures: 20, cooldown_s: 300}   # after 20 failures in a row, fail fast for 5 min
+  temperature: 0.0
+  guided_json: true          # response_format json_schema (set false if the server refuses it); replies are
+                             # always schema-validated in Python too: invalid = failed call, never "no errors"
+  overlap_denominator: longer  # two-judge span agreement: shared chars / longer span; "shorter" if agreement < 0.2
+  models:
+    gemma:
+      model_env: JUDGE_GEMMA_MODEL
+      concurrency: 1         # shared server rule: one request in flight per model
+      extra_body: {}
+    qwen:
+      model_env: JUDGE_QWEN_MODEL
+      concurrency: 1
+      extra_body: {chat_template_kwargs: {enable_thinking: false}}
+
+grpo:
+  lora: {r: 32, alpha: 64, dropout: 0.0,
+         target_modules: ".*language_model.*\\.(q_proj|k_proj|v_proj|o_proj|gate_proj|up_proj|down_proj)"}
+  learning_rate: 5.0e-6
+  warmup_steps: 20           # then constant
+  beta: 1.0e-3               # KL to TG-20 from the start
+  num_generations: 8
+  prompts_per_step: 32       # x 8 = 256 completions per step
+  per_device_batch: 8        # completions per micro-batch (grad accumulation fills the step)
+  temperature: 0.9
+  top_p: 0.95
+  top_k: 512                 # bounds vLLM's sampling mask over the 262k vocabulary (TRL needs vLLM >= 0.28 for it)
+  scale_rewards: batch       # normalise advantages by the batch std, so tiny within-group differences aren't blown up
+  loss_type: dapo
+  max_completion_length: 320
+  max_steps: 600
+  save_steps: 50
+  logging_steps: 1
+  use_vllm: true
+  vllm_mode: colocate        # colocate (default) | server (vLLM on a second GPU: `trl vllm-serve --model <TG-20>`)
+  vllm_server: {base_url_env: RL_VLLM_URL, host_env: RL_VLLM_HOST, port_env: RL_VLLM_PORT}   # server mode only
+  vllm_gpu_memory_utilization: 0.30
+  vllm_max_model_length: 1024
+  gradient_checkpointing: true
+  bf16: true
+  report_to: [tensorboard]
+  alarm:                     # forgetting alarm: greedy chrF++ on a fixed dev subset vs step 0 (= TG-20)
+    every_steps: 100
+    rows_per_set: 100        # FLORES_DEV and GAZ_DEV, both directions
+    max_drop: 1.0            # chrF++ points below step 0, in either direction ...
+    consecutive: 2           # ... on this many checks in a row -> stop training
+  smoke: {max_seconds_per_step: 240, kl_max: 0.1, length_ratio: [0.9, 1.1]}
+
+arpo:
+  run_id: RL-ARPO
+  loss: arpo                 # arpo | cpo (tau = 1)
+  beta: 0.1
+  eta: 1.5                   # tau = min(exp(eta * z) - 1, 1), detached, clamped to [0, 1]
+  cpo_alpha: 1.0             # NLL on the chosen translation (mean token cross-entropy)
+  lora: {r: 32, alpha: 64, dropout: 0.05,
+         target_modules: ".*language_model.*\\.(q_proj|k_proj|v_proj|o_proj|gate_proj|up_proj|down_proj)"}
+  learning_rate: 5.0e-6
+  epochs: 1
+  per_device_batch: 4
+  grad_accum: 8
+  max_length: 512
+  max_completion_length: 320
+  min_reward_gap: 0.5        # skip sources whose best and worst barely differ (combined reward)
+  min_chrf_gap: 2.0          # ... or whose chrF differs by less than this
+
+publish:
+  repo: tg-mk-sq-rl          # under the namespace of the TG repos (src/pipeline/hub.py), created PRIVATE
+  private: true
+
+fast_eval:                   # python -m src.rl.fast_eval: RL checkpoint / blends vs TG-20 on the same rows
+  sets: [FLORES_DEVTEST, GAZ_TEST_SUB, FLORES_DEV]
+  gaz_test_rows: 2000        # GAZ_TEST subset per direction, whole documents, seeded
+  seed: 1
+  batch_size: 64             # HF fallback only
+  use_vllm: true

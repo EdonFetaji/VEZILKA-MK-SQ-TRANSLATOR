@@ -1,0 +1,34 @@
+{
+  "model": "/home/edon.fetaji/VEZILKA-MK-SQ-TRANSLATOR/runs/TG-10-CD10/model",
+  "revision": null,
+  "processor": "google/translategemma-12b-it",
+  "processor_revision": "d1b225e1caa17f1ddc7e62065d8637d0923f34e2",
+  "decoding": {
+    "engine": "transformers.generate (the CSV names vLLM; vLLM pins its own torch)",
+    "do_sample": false,
+    "dtype": "bfloat16",
+    "attn_implementation": "sdpa",
+    "max_new_tokens": "min(1024, 2 * source_tokens + 32)",
+    "stop": [
+      "<eos>",
+      "<end_of_turn>"
+    ],
+    "prompt": "TranslateGemma native chat template (TranslationTask.format), same as training"
+  },
+  "batch_size": 32,
+  "device": "cuda",
+  "files": {
+    "FLORES_DEV.mk-sq": {
+      "file": "hyps.FLORES_DEV.mk-sq.jsonl",
+      "n": 997,
+      "hit_limit": 0
+    },
+    "FLORES_DEV.sq-mk": {
+      "file": "hyps.FLORES_DEV.sq-mk.jsonl",
+      "n": 997,
+      "hit_limit": 0
+    }
+  },
+  "seconds": 876.6,
+  "created": "2026-12-01T16:40:30+00:00"
+}
