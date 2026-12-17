@@ -51,7 +51,7 @@ def in_range(v: str, lo: str, hi: str) -> bool:
     return Version(lo) <= b < Version(hi)
 
 
-def check_software(r: Report) -> None:
+def check_software(r: Report, cfg: dict[str, Any] | None = None) -> None:
     r.check(sys.version_info[:2] == (3, 12), "python 3.12", sys.version.split()[0])
     tv = version_of("torch")
     if r.check(tv is not None, "torch installed", str(tv)):
@@ -67,10 +67,13 @@ def check_software(r: Report) -> None:
     trl = version_of("trl")
     r.check(trl == TRL_PIN, f"trl == {TRL_PIN}", str(trl))
     vv = version_of("vllm")
+    need = bool(cfg["grpo"].get("use_vllm")) if cfg else False
     if vv is None:
-        r.line("FAIL", "vllm installed", "missing (grpo.use_vllm: true needs >= 0.28; or set use_vllm: false, ~2x slower)")
+        r.line("FAIL" if need else "WARN", "vllm installed",
+               "missing: grpo.use_vllm is true, install vLLM >= 0.28 or set it false" if need
+               else "missing; fine: use_vllm is false, generation uses transformers.generate")
     else:
-        r.check(in_range(vv, *VLLM_RANGE), f"vllm in TRL's range [{VLLM_RANGE[0]}, {VLLM_RANGE[1]})", vv)
+        r.check(in_range(vv, *VLLM_RANGE), f"vllm in TRL's range [{VLLM_RANGE[0]}, {VLLM_RANGE[1]})", vv, warn=not need)
     pv = version_of("peft")
     if pv is None:
         r.line("FAIL", "peft installed", "missing: uv pip install 'peft>=0.17'")
@@ -252,7 +255,7 @@ def main(argv: list[str] | None = None) -> int:
     args = ap.parse_args(argv)
     cfg = C.load(args.config)
     r = Report()
-    check_software(r)
+    check_software(r, cfg)
     check_hf(r, cfg)
     check_env(r, cfg)
     check_files(r, cfg)

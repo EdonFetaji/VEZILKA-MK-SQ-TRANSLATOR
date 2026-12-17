@@ -36,7 +36,7 @@ sample:                      # TG-20 writes G translations per source (ARPO pair
   top_p: 0.95
   max_new_tokens: 320
   batch_size: 64
-  use_vllm: true             # falls back to transformers.generate if vLLM is missing
+  use_vllm: false            # deadline default: transformers.generate (vLLM is not installed on the Spark)
   judges: false              # score samples with chrF + MetricX only (cheap); true = full combined reward
   min_chrf_spread: 3.0       # keep a source if its 8 samples differ by >= this chrF ...
   min_metricx_spread: 1.0    # ... or by >= this MetricX, or if some pass and some fail the gates
@@ -104,7 +104,7 @@ grpo:
   max_steps: 600
   save_steps: 50
   logging_steps: 1
-  use_vllm: true
+  use_vllm: false            # deadline default: transformers.generate with the LoRA policy (KV cache on); true = vLLM
   vllm_mode: colocate        # colocate (default) | server (vLLM on a second GPU: `trl vllm-serve --model <TG-20>`)
   vllm_server: {base_url_env: RL_VLLM_URL, host_env: RL_VLLM_HOST, port_env: RL_VLLM_PORT}   # server mode only
   vllm_gpu_memory_utilization: 0.30
@@ -117,7 +117,7 @@ grpo:
     rows_per_set: 100        # FLORES_DEV and GAZ_DEV, both directions
     max_drop: 1.0            # chrF++ points below step 0, in either direction ...
     consecutive: 2           # ... on this many checks in a row -> stop training
-  smoke: {max_seconds_per_step: 240, kl_max: 0.1, length_ratio: [0.9, 1.1]}
+  smoke: {max_seconds_per_step: 240, max_seconds_per_step_hf: 330, kl_max: 0.1, length_ratio: [0.9, 1.1]}
 
 arpo:
   run_id: RL-ARPO
@@ -144,5 +144,5 @@ fast_eval:                   # python -m src.rl.fast_eval: RL checkpoint / blend
   sets: [FLORES_DEVTEST, GAZ_TEST_SUB, FLORES_DEV]
   gaz_test_rows: 2000        # GAZ_TEST subset per direction, whole documents, seeded
   seed: 1
-  batch_size: 64             # HF fallback only
-  use_vllm: true
+  batch_size: 64             # transformers.generate path
+  use_vllm: false            # deadline default; true = vLLM if installed

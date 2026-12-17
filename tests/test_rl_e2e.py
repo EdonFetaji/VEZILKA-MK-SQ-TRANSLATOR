@@ -202,3 +202,51 @@ def test_arpo_with_the_translategemma_processor_class(tiny, tmp_path):
     assert tr.processing_class is tokenizer_of(proc)  # the tokenizer, not the multimodal processor
     prompt = tr.train_dataset[0]
     assert "prompt_input_ids" in prompt or "prompt" in prompt
+
+
+def test_hf_generation_uses_the_active_adapter_with_kv_cache_and_ref_disables_it(tiny, tmp_path, monkeypatch):
+    """use_vllm: false: completions are sampled from the LoRA policy (adapter on, use_cache on, gradient checkpointing
+    off around generate), and the KL reference log-probs are computed with the adapter disabled (= TG-20)."""
+    import peft
+    import trl.trainer.grpo_trainer as gt
+
+    from src.rl import grpo
+    from src.rl.common import load_policy, load_processor, stop_ids
+    from src.rl.reward import CombinedReward
+
+    def lora_disabled(model) -> bool:
+        flags = [m.disable_adapters for m in model.modules() if hasattr(m, "disable_adapters") and hasattr(m, "lora_A")]
+        assert flags, "no LoRA layers found"
+        return all(flags)
+
+    seen = {"gen": [], "logps": []}
+    cls = peft.PeftModelForCausalLM  # what get_peft_model(task_type="CAUSAL_LM") returns; it overrides generate
+    real_generate = cls.generate
+
+    def spy_generate(self, *a, **k):
+        gc = k.get("generation_config")
+        seen["gen"].append({"adapter_off": lora_disabled(self), "use_cache": getattr(gc, "use_cache", None),
+                            "ckpt": getattr(self, "is_activation_checkpointing", getattr(self, "is_gradient_checkpointing", None))})
+        return real_generate(self, *a, **k)
+
+    real_logps = gt.GRPOTrainer._get_per_token_logps_and_entropies
+
+    def spy_logps(self, model, *a, **k):
+        seen["logps"].append(lora_disabled(self.accelerator.unwrap_model(self.model)))
+        return real_logps(self, model, *a, **k)
+
+    monkeypatch.setattr(cls, "generate", spy_generate)
+    monkeypatch.setattr(gt.GRPOTrainer, "_get_per_token_logps_and_entropies", spy_logps)
+    cfg = make_cfg(tiny, tmp_path / "rl")
+    cfg["grpo"]["gradient_checkpointing"] = False
+    cfg["judges"]["enabled"] = False
+    proc = load_processor(cfg)
+    reward = CombinedReward(cfg["reward"], cfg["judges"], num_generations=4, stop_ids=stop_ids(proc),
+                            metricx=lambda s, h: [1.0] * len(h))
+    tr, _ = grpo.train(cfg, model=load_policy(cfg, dtype="float32"), processor=proc, rows=ROWS, reward=reward,
+                       max_steps=1, output_dir=str(tmp_path / "hf"), alarm=False)
+    assert tr.args.use_vllm is False and tr.args.beta > 0
+    assert seen["gen"] and all(g["adapter_off"] is False for g in seen["gen"])  # sampled from the LoRA policy
+    assert all(g["use_cache"] is True for g in seen["gen"])  # KV cache on
+    assert all(not g["ckpt"] for g in seen["gen"])  # checkpointing off while generating
+    assert True in seen["logps"] and False in seen["logps"]  # a reference pass with the adapter off, a policy pass on

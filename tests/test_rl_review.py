@@ -251,6 +251,9 @@ def test_fast_eval_spawns_one_process_per_model_and_reuses_tg20(tmp_path, monkey
         return SimpleNamespace(returncode=0)
 
     monkeypatch.setattr(F.subprocess, "run", fake_run)
+    published = []
+    monkeypatch.setattr(F, "publish_fast", lambda models, sets, out_root, report, api=None: published.append(
+        (list(models), list(sets))) or {})
     monkeypatch.setattr(F, "decode_vllm", lambda *a, **k: pytest.fail("parent must not decode"))
     monkeypatch.setattr(F, "decode_hf", lambda *a, **k: pytest.fail("parent must not decode"))
     assert F.main(["TG-20", "RL-GRPO", "RL-GRPO-b0.7", "--hf"]) == 0
@@ -262,3 +265,39 @@ def test_fast_eval_spawns_one_process_per_model_and_reuses_tg20(tmp_path, monkey
     assert F.main(["RL-GRPO"]) == 0 and spawned == []  # everything cached: nothing spawned
     with pytest.raises(SystemExit):
         F.main(["RL-GRPO", "RL-X", "--decode-only"])
+
+
+# ── no vLLM on the Spark: transformers.generate is the default path ─────────────────────────────────────────────────
+def test_hf_generation_defaults_and_smoke_limit(tmp_path):
+    pytest.importorskip("trl")
+    from src.rl.grpo import grpo_args, projected_steps, smoke_limit
+
+    cfg = C.load()
+    assert cfg["grpo"]["use_vllm"] is False and cfg["sample"]["use_vllm"] is False
+    assert cfg["fast_eval"]["use_vllm"] is False
+    assert smoke_limit(cfg) == 330
+    vcfg = json.loads(json.dumps(cfg))
+    vcfg["grpo"]["use_vllm"] = True
+    assert smoke_limit(vcfg) == 240
+    a = grpo_args(cfg, str(tmp_path), bf16=False)
+    assert a.use_vllm is False and a.generation_kwargs == {"use_cache": True}
+    now = datetime(2026, 12, 17, 12, 0, tzinfo=UTC)
+    assert projected_steps(300.0, now + timedelta(hours=10), now=now) == 120
+    assert projected_steps(300.0, None) is None and projected_steps(300.0, now - timedelta(hours=1), now=now) == 0
+
+
+def test_preflight_missing_vllm_is_warn_only_when_unused(monkeypatch, capsys):
+    from src.rl.scripts import preflight as P
+
+    real = P.version_of
+    monkeypatch.setattr(P, "version_of", lambda m: None if m == "vllm" else real(m))
+    cfg = C.load()
+    r_off = P.Report()
+    P.check_software(r_off, cfg)
+    out = capsys.readouterr().out
+    assert "[WARN] vllm installed" in out
+    cfg_on = json.loads(json.dumps(cfg))
+    cfg_on["grpo"]["use_vllm"] = True
+    r_on = P.Report()
+    P.check_software(r_on, cfg_on)
+    assert "[FAIL] vllm installed" in capsys.readouterr().out and r_on.fails == r_off.fails + 1

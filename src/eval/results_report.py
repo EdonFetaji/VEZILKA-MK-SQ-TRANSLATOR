@@ -377,15 +377,50 @@ def test_title(scores: dict[str, dict], set_name: str, what: str) -> str:
     return f"{what}: the arms differ from TG-20 by {lo:+.1f} to {hi:+.1f} chrF++"
 
 
-FAST = "fast_eval-GAZ_DEV-GAZ_TEST_SUB.json"
+FAST = "fast_eval-GAZ_DEV-GAZ_TEST_SUB.json"  # results/ copy of the merged Hub reports
+
+
+FAST_KEY = "GAZ_DEV-GAZ_TEST_SUB"
+
+
+def fetch_fast(download=None) -> dict[str, Any] | None:
+    """Pull the fast-eval Gazette reports from the Hub (``<folder>/eval/fast/GAZ_DEV-GAZ_TEST_SUB/report.json`` in each
+    model's repo, same routing as the uploads) and merge them; each model's entry comes from its own repo's copy when
+    there is one. Falls back to the Spark's local ``runs/rl/fast_eval`` report. Writes ``results/`` + FAST."""
+    import training_pipeline as tp
+
+    if download is None:
+        from huggingface_hub import hf_hub_download
+
+        download = hf_hub_download
+    merged: dict[str, Any] = {}
+    for m in ["TG-00", "TG-10", "TG-10-CD10", BASE, *ARMS]:
+        target = tp.eval_target(m)
+        if target is None:
+            continue
+        repo, folder = target
+        try:
+            rep = json.loads(Path(download(repo, f"{folder}/eval/fast/{FAST_KEY}/report.json",
+                                           repo_type="model")).read_text())
+        except Exception:  # noqa: BLE001 (not evaluated / repo not readable here)
+            continue
+        print(f"fast eval: {repo}:{folder}/eval/fast/{FAST_KEY}/report.json")
+        if m in rep:
+            merged[m] = rep[m]  # the model's own copy wins
+        for k, v in rep.items():
+            merged.setdefault(k, v)
+    if not merged:
+        src = ROOT / "runs" / "rl" / "fast_eval" / f"report-{FAST_KEY}.json"
+        if src.exists():
+            print(f"fast eval: not on the Hub; using local {src.relative_to(ROOT)}")
+            merged = json.loads(src.read_text())
+    if merged:
+        (RESULTS / FAST).write_text(json.dumps(merged, indent=2) + "\n")
+        return merged
+    return None
 
 
 def load_fast() -> dict[str, Any] | None:
-    """The fast-eval Gazette report (src.rl.fast_eval --sets GAZ_DEV GAZ_TEST_SUB): copied from the Spark's
-    runs/rl/fast_eval/ into results/ when present, then read from results/."""
-    src = ROOT / "runs" / "rl" / "fast_eval" / "report-GAZ_DEV-GAZ_TEST_SUB.json"
-    if src.exists():
-        shutil.copyfile(src, RESULTS / FAST)
     f = RESULTS / FAST
     return json.loads(f.read_text()) if f.exists() else None
 
@@ -439,7 +474,7 @@ def fast_section(fast: dict[str, Any]) -> str:
     rows.append("</tbody></table>")
     return ("<h2>Legal text by training stage (fast eval on a fixed Gazette subset)</h2><section>"
             "<p>TG-00 / TG-10 / TG-10-CD10 were never scored on the full Gazette sets. These numbers come from "
-            "<code>src.rl.fast_eval</code>: every model, TG-20 included, decoded the same way on the same fixed, seeded "
+            "<code>src.rl.fast_eval</code> (pulled from each model's HF repo, <code>eval/fast/GAZ_DEV-GAZ_TEST_SUB/</code>): every model, TG-20 included, decoded the same way on the same fixed, seeded "
             "subset of whole GAZ_TEST documents plus GAZ_DEV. Compare models <b>within this section</b>; the GAZ_TEST "
             "subset numbers are not the full-GAZ_TEST numbers above.</p>"
             + "".join(c for c in charts if c) + "".join(rows) + "</section>")
@@ -835,7 +870,7 @@ def main() -> None:
         cache.write_text(json.dumps(tg31) + "\n")
     elif cache.exists():
         tg31 = json.loads(cache.read_text())
-    fast = load_fast()
+    fast = (fetch_fast() if not a.offline else None) or load_fast()
     page, md = build(scores, sel, tg31, sources, missing, fast)
     (RESULTS / "report.html").write_text(page, encoding="utf-8")
     (RESULTS / "RESULTS.md").write_text(md, encoding="utf-8")

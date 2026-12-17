@@ -199,7 +199,8 @@ def missing_jobs(out_root: Path, m: str, sets: dict[str, list[dict]]) -> list[tu
             if not (out_root / m / f"hyps.{n}.{d}.jsonl").exists()]
 
 
-def decode_one(cfg: dict[str, Any], m: str, sets: dict[str, list[dict]], out_root: Path, use_vllm: bool) -> list[Path]:
+def decode_one(cfg: dict[str, Any], m: str, sets: dict[str, list[dict]], out_root: Path, use_vllm: bool,
+               set_names: list[str] | None = None) -> list[Path]:
     """Decode the missing sets of one model in THIS process (``--decode-only``)."""
     jobs = missing_jobs(out_root, m, sets)
     if not jobs:
@@ -214,7 +215,52 @@ def decode_one(cfg: dict[str, Any], m: str, sets: dict[str, list[dict]], out_roo
         f = out_root / m / f"hyps.{n}.{d}.jsonl"
         write_jsonl(f, rows)
         files.append(f)
+    from datetime import UTC, datetime
+
+    meta = {"model": m, "path": path, "revision": rev, "engine": "vllm" if use_vllm else "transformers.generate",
+            "decoding": "greedy, max_new_tokens = min(1024, 2*src+32), stop <eos>/<end_of_turn>",
+            "sets": sorted({n for n, _, _ in jobs}), "created": datetime.now(UTC).isoformat(timespec="seconds")}
+    (out_root / m / f"decode-{'-'.join(set_names or list(sets))}.json").write_text(json.dumps(meta, indent=2) + "\n")
     return files
+
+
+def publish_fast(models: list[str], sets: list[str], out_root: Path, report: Path, api=None) -> dict[str, str]:
+    """Upload each model's fast-eval files for this set list to ``<folder>/eval/fast/<set-list>/`` in the repo its
+    results belong to (``training_pipeline.eval_target``: TG-00 -> our public repo, trained runs -> their repo, RL-* ->
+    the private RL repo). Only hyps / COMET / decode / report JSON: never weights; adds files, deletes nothing."""
+    from huggingface_hub import CommitOperationAdd
+
+    from training_pipeline import eval_target
+
+    if api is None:
+        from huggingface_hub import HfApi
+
+        api = HfApi()
+    key = "-".join(sets)
+    done: dict[str, str] = {}
+    for m in models:
+        target = eval_target(m)
+        if target is None:
+            print(f"WARNING publish {m}: no known HF repo; fast-eval results stay local")
+            continue
+        repo, folder = target
+        base = f"{folder}/eval/fast/{key}"
+        files = [f for s in sets for d in DIRECTIONS for f in (out_root / m / f"hyps.{s}.{d}.jsonl",
+                                                               out_root / m / f"hyps.{s}.{d}.comet.json") if f.exists()]
+        ops = [CommitOperationAdd(path_in_repo=f"{base}/{f.name}", path_or_fileobj=str(f)) for f in files]
+        meta = out_root / m / f"decode-{key}.json"
+        if meta.exists():
+            ops.append(CommitOperationAdd(path_in_repo=f"{base}/decode.json", path_or_fileobj=str(meta)))
+        ops.append(CommitOperationAdd(path_in_repo=f"{base}/report.json", path_or_fileobj=str(report)))
+        try:
+            if m.startswith("RL-"):
+                api.create_repo(repo, repo_type="model", private=True, exist_ok=True)
+            api.create_commit(repo, operations=ops, repo_type="model", commit_message=f"Fast eval: {m} {key}")
+            done[m] = f"{repo}:{base}/"
+            print(f"published {m} -> {repo}:{base}/ ({len(ops)} files)")
+        except Exception as e:  # noqa: BLE001 (no token / offline: the local results stay)
+            print(f"WARNING publish {m} failed ({type(e).__name__}: {e})")
+    return done
 
 
 def child_cmd(m: str, args: argparse.Namespace) -> list[str]:
@@ -236,6 +282,8 @@ def main(argv: list[str] | None = None) -> int:
     ap.add_argument("--comet", action="store_true", help="also COMET-22 (isolated uv env, as eval-all)")
     ap.add_argument("--sets", nargs="+", default=None, metavar="SET",
                     help="only these sets (default fast_eval.sets), e.g. GAZ_DEV GAZ_TEST_SUB for the Gazette numbers")
+    ap.add_argument("--no-publish", action="store_true",
+                    help="do not upload the results to the models' HF repos (<folder>/eval/fast/<sets>/)")
     ap.add_argument("--decode-only", action="store_true",
                     help="internal: decode the one given model in this process and exit (no scoring)")
     args = ap.parse_args(argv)
@@ -255,7 +303,7 @@ def main(argv: list[str] | None = None) -> int:
     if args.decode_only:
         if len(args.models) != 1:
             raise SystemExit("--decode-only takes exactly one model")
-        decode_one(cfg, args.models[0], sets, out_root, use_vllm)
+        decode_one(cfg, args.models[0], sets, out_root, use_vllm, list(sets))
         return 0
     # One process per model: a second vLLM engine in the same process may not get the GB10's memory back after
     # `del llm`. Models whose sets are all decoded (TG-20 after the first run) spawn nothing.
@@ -279,6 +327,8 @@ def main(argv: list[str] | None = None) -> int:
     (out_root / "report.json").write_text(json.dumps(rep, indent=2) + "\n")
     named = out_root / f"report-{'-'.join(sets)}.json"  # one file per set list: later calls don't overwrite it
     named.write_text(json.dumps(rep, indent=2) + "\n")
+    if not args.no_publish:
+        publish_fast([m for m in models if m not in failed], list(sets), out_root, named)
     print_table({k: v for k, v in rep.items() if not k.startswith("_")})
     print(f"\nrows per direction: {rep['_sets']}; report -> {named}")
     return 1 if failed else 0

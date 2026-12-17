@@ -635,6 +635,14 @@ def evaluate(cfg: RunConfig, point: str = "final", force: bool = False, redo: bo
 
 
 def cmd_eval(args: argparse.Namespace) -> int:
+    """Evaluate one model, then upload its eval/final to the Hub like eval-all does (``--no-publish`` to skip)."""
+    rc = _eval_one(args)
+    if rc == 0 and not getattr(args, "no_publish", False):
+        publish_eval((args.run,), publish_selection=False)
+    return rc
+
+
+def _eval_one(args: argparse.Namespace) -> int:
     from src.rl.registry import is_rl_id, model_dir
 
     if is_rl_id(args.run):  # RL checkpoint / blend (src/rl): a merged model at <rl out_dir>/<id>/model
@@ -658,6 +666,33 @@ def cmd_eval(args: argparse.Namespace) -> int:
 
 def eval_dir(rid: str) -> Path:
     return hub.RUNS_DIR / rid / "eval" / "final"
+
+
+#: Where each run's folder lives on the Hub when runs/pipeline_state.json has no entry for it (checked 2026-12-17).
+KNOWN_FOLDERS = {"TG-10": "public", "TG-10-CD10": "public", "TG-20": "public", "TG-31-s1": "public",
+                 "TG-32-s1": "private", "TG-33-s1": "private", "TG-34-s1": "private"}
+
+
+def eval_target(rid: str, state: dict[str, Any] | None = None) -> tuple[str, str] | None:
+    """``(repo_id, folder)`` that a model's eval results are uploaded to (the same routing for eval/final and
+    eval/fast): TG-00 (Google's base model) -> our public repo, folder TG-00; RL-* -> the private RL repo; a trained
+    run -> the repo/folder in pipeline_state.json, else ``KNOWN_FOLDERS``; None if unknown."""
+    from src.rl.registry import is_rl_id
+
+    if rid == BASE_RUN:
+        return hub.PUBLIC_REPO, BASE_RUN
+    if is_rl_id(rid):
+        from src.rl import config as rl_config
+        from src.rl.publish import repo_id as rl_repo
+
+        return rl_repo(rl_config.load()), rid
+    r = (state if state is not None else hub.load_state()).get("runs", {}).get(rid, {})
+    if r.get("repo"):
+        return r["repo"], r.get("folder") or rid
+    vis = KNOWN_FOLDERS.get(rid)
+    if vis:
+        return (hub.PUBLIC_REPO if vis == "public" else hub.PRIVATE_REPO), rid
+    return None
 
 
 def publish_eval(rids: tuple[str, ...] = EVAL_ALL, publish_selection: bool = True) -> list[str]:
@@ -685,12 +720,12 @@ def publish_eval(rids: tuple[str, ...] = EVAL_ALL, publish_selection: bool = Tru
                 print(f"WARNING publish {rid} failed ({type(e).__name__}: {e})")
                 skipped.append(rid)
             continue
-        r = state.get("runs", {}).get(rid, {})
-        repo, folder = (hub.PUBLIC_REPO, BASE_RUN) if rid == BASE_RUN else (r.get("repo"), r.get("folder", rid))
-        if not repo:
+        target = eval_target(rid, state)
+        if target is None:
             print(f"WARNING publish {rid}: never pushed (no repo in pipeline_state.json); eval not published")
             skipped.append(rid)
             continue
+        repo, folder = target
         try:
             api.upload_folder(repo_id=repo, repo_type="model", folder_path=str(d), path_in_repo=f"{folder}/eval/final",
                               ignore_patterns=["partial.*"], commit_message=f"Eval: {rid} eval/final")
@@ -724,7 +759,7 @@ def cmd_eval_all(args: argparse.Namespace) -> int:
             continue
         print(f"== eval {rid}")
         ns = argparse.Namespace(run=rid, point="final", sets=None, force=True, redo=args.force,
-                                batch_size=getattr(args, "batch_size", None))
+                                batch_size=getattr(args, "batch_size", None), no_publish=True)  # published at the end
         if cmd_eval(ns) != 0:
             failed.append(rid)
     if failed:
@@ -1144,6 +1179,7 @@ def main(argv: list[str] | None = None) -> int:
     p.add_argument("--force", action="store_true", help="rescore even if scores.json exists")
     p.add_argument("--redo", action="store_true", help="decode every set again (default: keep sets already decoded)")
     p.add_argument("--batch-size", type=int, default=None, help="decode batch size (default: decode.py's, 32)")
+    p.add_argument("--no-publish", action="store_true", help="do not upload eval/final to the model's HF repo")
     p.set_defaults(fn=cmd_eval)
 
     p = sub.add_parser("eval-all", help="final eval of every model (TG-00 .. TG-34-s1), then select-best")

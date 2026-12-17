@@ -223,13 +223,16 @@ def grpo_args(cfg: dict[str, Any], output_dir: str, max_steps: int | None = None
         gradient_checkpointing=bool(g["gradient_checkpointing"]), bf16=bool(g["bf16"]),
         report_to=g.get("report_to", []), seed=int(cfg["seed"]), remove_unused_columns=False,
         log_completions=True, num_completions_to_print=0, save_only_model=False, **vllm_server_kwargs(g))
+    if not kw["use_vllm"]:  # transformers.generate: KV cache explicitly on (TRL turns gradient checkpointing off
+        kw["generation_kwargs"] = {"use_cache": True}  # around generate); vLLM would reject this key
     kw.update(over)
     return GRPOConfig(**kw)
 
 
 def train(cfg: dict[str, Any], *, model=None, processor=None, rows: list[dict[str, Any]] | None = None,
           reward=None, max_steps: int | None = None, smoke: bool = False, output_dir: str | None = None,
-          resume: bool = False, alarm: bool = True, stop_at=None, **over: Any) -> tuple[Any, dict[str, Any]]:
+          resume: bool = False, alarm: bool = True, stop_at=None, smoke_stop_at=None,
+          **over: Any) -> tuple[Any, dict[str, Any]]:
     """Run GRPO; returns (trainer, report). The adapter is saved to ``<out>/<run_id>/adapter``."""
     from trl import GRPOTrainer
 
@@ -259,15 +262,33 @@ def train(cfg: dict[str, Any], *, model=None, processor=None, rows: list[dict[st
     t0 = time.monotonic()
     trainer.train(resume_from_checkpoint=True if resume else None)
     trainer.save_model(str(out / "adapter"))
-    report = smoke_report(cfg, stats_cb, time.monotonic() - t0) if smoke else {
+    report = smoke_report(cfg, stats_cb, time.monotonic() - t0, smoke_stop_at) if smoke else {
         "steps": trainer.state.global_step, "adapter": str(out / "adapter")}
     (out / ("smoke_report.json" if smoke else "train_report.json")).write_text(json.dumps(report, indent=2) + "\n")
     return trainer, report
 
 
-def smoke_report(cfg: dict[str, Any], stats_cb, wall_s: float) -> dict[str, Any]:
-    """PASS if the mean step time is within ``smoke.max_seconds_per_step``; KL and length ratio are reported with
-    the plan's fallback rule (KL > kl_max or length ratio outside the range -> rerun with LR 2e-6)."""
+def smoke_limit(cfg: dict[str, Any]) -> float:
+    """Seconds per step a smoke test may take: 240 with vLLM, 330 on the transformers.generate path."""
+    s = cfg["grpo"]["smoke"]
+    return float(s["max_seconds_per_step"] if cfg["grpo"].get("use_vllm")
+                 else s.get("max_seconds_per_step_hf", s["max_seconds_per_step"]))
+
+
+def projected_steps(mean_step_s: float, stop_at, now=None) -> int | None:
+    """Optimizer steps that fit between now and ``stop_at`` at ``mean_step_s`` per step."""
+    from datetime import UTC, datetime
+
+    if stop_at is None or not mean_step_s or mean_step_s != mean_step_s:
+        return None
+    left = (stop_at - (now or datetime.now(UTC))).total_seconds()
+    return max(0, int(left // mean_step_s))
+
+
+def smoke_report(cfg: dict[str, Any], stats_cb, wall_s: float, stop_at=None) -> dict[str, Any]:
+    """PASS if the mean step time is within the limit (``smoke_limit``); KL and length ratio are reported with
+    the plan's fallback rule (KL > kl_max or length ratio outside the range -> rerun with LR 2e-6), plus the number of
+    steps a run started now would reach by ``stop_at``."""
     import torch
 
     s = cfg["grpo"]["smoke"]
@@ -284,7 +305,9 @@ def smoke_report(cfg: dict[str, Any], stats_cb, wall_s: float) -> dict[str, Any]
            "max_step_s": round(max(steps), 1) if steps else None,
            "peak_gb": round(torch.cuda.max_memory_allocated() / 1e9, 1) if torch.cuda.is_available() else None,
            "kl_last": kl, "len_ratio_last": lr, "phases_last_s": phases,
-           "pass_speed": bool(mean <= float(s["max_seconds_per_step"])),
+           "limit_s": smoke_limit(cfg), "generation": "vllm" if cfg["grpo"].get("use_vllm") else "transformers",
+           "pass_speed": bool(mean <= smoke_limit(cfg)),
+           "stop_at": stop_at.isoformat() if stop_at else None, "projected_steps_to_stop_at": projected_steps(mean, stop_at),
            "fallback_lr_2e-6": bool((kl is not None and kl > float(s["kl_max"]))
                                     or (lr is not None and not lo <= lr <= hi))}
     rep["PASS"] = rep["pass_speed"]
@@ -298,7 +321,8 @@ def main(argv: list[str] | None = None) -> int:
     ap.add_argument("--smoke", action="store_true", help="50 steps (or --max-steps), timing + memory, PASS/FAIL")
     ap.add_argument("--resume", action="store_true", help="resume from the last checkpoint in the output dir")
     ap.add_argument("--stop-at", default=None, metavar="ISO-TIME",
-                    help="wall-clock stop, e.g. 2026-12-18T20:00 (local) : save a checkpoint and exit cleanly")
+                    help="wall-clock stop, e.g. 2026-12-18T20:00 (local): save a checkpoint and exit cleanly; with --smoke "
+                         "only used to print the projected number of steps")
     args = ap.parse_args(argv)
     from src.rl.judges import load_dotenv
 
@@ -307,13 +331,19 @@ def main(argv: list[str] | None = None) -> int:
     out = None
     if args.smoke:
         out = str(C.out_dir(cfg) / f"{cfg['run_id']}-smoke")
+    stop = parse_stop_at(args.stop_at)
+    # in a smoke test --stop-at only feeds the projection (the smoke run itself is 50 steps)
     _, rep = train(cfg, max_steps=args.max_steps or (50 if args.smoke else None), smoke=args.smoke,
-                   output_dir=out, resume=args.resume, stop_at=parse_stop_at(args.stop_at))
+                   output_dir=out, resume=args.resume, stop_at=None if args.smoke else stop,
+                   smoke_stop_at=stop if args.smoke else None)
     print(json.dumps(rep, indent=2))
     if args.smoke:
         print("SMOKE " + ("PASS" if rep["PASS"] else "FAIL") + f": {rep['mean_step_s']} s/step "
-              f"(limit {cfg['grpo']['smoke']['max_seconds_per_step']}), peak {rep['peak_gb']} GB, KL {rep['kl_last']}, "
+              f"(limit {rep['limit_s']:.0f}, {rep['generation']}), peak {rep['peak_gb']} GB, KL {rep['kl_last']}, "
               f"len ratio {rep['len_ratio_last']}" + ("; plan fallback: LR 2e-6" if rep["fallback_lr_2e-6"] else ""))
+        if rep["projected_steps_to_stop_at"] is not None:
+            print(f"PROJECTION: a run started now reaches ~{rep['projected_steps_to_stop_at']} steps by {rep['stop_at']} "
+                  f"(at {rep['mean_step_s']} s/step)")
         return 0 if rep["PASS"] else 1
     return 0
 
