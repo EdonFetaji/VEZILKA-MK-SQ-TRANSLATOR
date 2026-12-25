@@ -37,10 +37,18 @@ def _get(cfg: dict[str, Any], dotted: str, default: Any = None) -> Any:
 
 
 def load(path: str | Path | None = None, overrides: dict[str, Any] | None = None,
-         env: dict[str, str] | None = None) -> dict[str, Any]:
-    """The config dict: file, then env overrides (``ENV_OVERRIDES``), then ``overrides`` (dotted keys)."""
+         env: dict[str, str] | None = None, profile: str | None = None) -> dict[str, Any]:
+    """The config dict: file, then the ``profiles.<profile>`` overrides, then env overrides (``ENV_OVERRIDES``),
+    then ``overrides`` (dotted keys)."""
     cfg = yaml.safe_load(Path(path or DEFAULT_CONFIG).read_text())
     cfg = copy.deepcopy(cfg)
+    if profile:
+        prof = (cfg.get("profiles") or {}).get(profile)
+        if prof is None:
+            raise SystemExit(f"unknown profile {profile!r}; known: {sorted(cfg.get('profiles') or {})}")
+        for key, value in prof.items():
+            _set(cfg, key, value)
+        cfg["profile"] = profile
     env = os.environ if env is None else env
     for var, key in ENV_OVERRIDES.items():
         if env.get(var):

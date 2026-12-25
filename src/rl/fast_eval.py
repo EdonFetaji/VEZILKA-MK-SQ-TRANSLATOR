@@ -271,6 +271,8 @@ def child_cmd(m: str, args: argparse.Namespace) -> list[str]:
         cmd += ["--sets", *args.sets]
     if args.hf:
         cmd.append("--hf")
+    if getattr(args, "vllm", False):
+        cmd.append("--vllm")
     return cmd
 
 
@@ -279,6 +281,7 @@ def main(argv: list[str] | None = None) -> int:
     ap.add_argument("models", nargs="+", help="TG-20, RL-<id> (merged, src/rl/blend.py), or a model dir")
     ap.add_argument("--config", default=None)
     ap.add_argument("--hf", action="store_true", help="force transformers.generate (no vLLM)")
+    ap.add_argument("--vllm", action="store_true", help="use vLLM (inside the NGC container), whatever the config says")
     ap.add_argument("--comet", action="store_true", help="also COMET-22 (isolated uv env, as eval-all)")
     ap.add_argument("--sets", nargs="+", default=None, metavar="SET",
                     help="only these sets (default fast_eval.sets), e.g. GAZ_DEV GAZ_TEST_SUB for the Gazette numbers")
@@ -293,7 +296,7 @@ def main(argv: list[str] | None = None) -> int:
         fcfg["sets"] = args.sets
     sets = load_sets(fcfg)
     out_root = C.out_dir(cfg) / "fast_eval"
-    use_vllm = fcfg.get("use_vllm", True) and not args.hf
+    use_vllm = (fcfg.get("use_vllm", True) or args.vllm) and not args.hf
     if use_vllm:
         try:
             import vllm  # noqa: F401

@@ -235,3 +235,25 @@ Why:
 - TRL 1.19.0 source (installed): `trl/trainer/grpo_trainer.py` (async rewards 1695–1790; advantages 2930–2990; (B, T) advantages 3230); `trl/trainer/grpo_config.py` (colocate default, sleep mode, `vllm_gpu_memory_utilization`); `trl/import_utils.py:92` (vLLM 0.23–0.34); `trl/generation/vllm_generation.py:111` (LoRA merge for sync)
 - TRL GSPO-token docs (per-token advantages): https://huggingface.co/docs/trl/gspo_token
 - Ramos et al. 2025, arXiv:2411.05986; TranslateGemma, arXiv:2601.09012 (see `researcher_1_rl_recipes.md`)
+
+## Addendum 2026-12-17: getting vLLM onto the GB10 (orchestrator request, 30-minute time-box)
+
+- **Recommended: NGC `nvcr.io/nvidia/vllm:26.11-py3`.**
+  - Contents: vLLM 0.33.0, torch 2.15.0a0, transformers 5.20.2, flash-attn 2.8.3, Python 3.12, CUDA 13.5 [S, NVIDIA release notes rel-26-11].
+  - TRL 1.19 accepts vLLM 0.23 to <0.35 [V, trl/import_utils.py:92], so 0.33.0 is in range.
+  - Fallback: `26.10-py3`, which ships vLLM 0.31.0.
+- **Caveats on the NGC image:**
+  - The release notes don't state that the image is built for arm64 or GB10. Only `docker pull` on the Spark proves it.
+  - The release notes list a known issue: on DGX Spark, vLLM takes about 100% of memory by default, so always set `gpu_memory_utilization`.
+- **Installing TRL in the container:**
+  - Use the container's own Python, not the uv venv. The venv's torch is a cu132 build that won't load the container's vLLM, the same clash `src/eval/decode.py` documents.
+  - Pin the container's stack while installing: `pip install trl==1.19.0 peft -c <pinned freeze of torch/vllm/transformers/flashinfer/triton/flash-attn>`.
+- **Alternatives:**
+  - `vllm/vllm-openai:cu130-nightly`: its version floats and may already be past 0.34, so pin it by digest.
+  - pip wheels: the torch build has to match the wheel's CUDA build exactly. One report says plain PyPI on GB10 resolved to vLLM 0.27.1 [S].
+- **Smoke check:** sent to the orchestrator. Start the container, pin the stack and install TRL, check `is_vllm_available()`, then run `LLM.generate` with TG-20. Not yet run on the Spark.
+- **Sources:**
+  - https://docs.nvidia.com/deeplearning/frameworks/vllm-release-notes/rel-26-11.html
+  - https://docs.nvidia.com/deeplearning/frameworks/vllm-release-notes/rel-26-10.html
+  - https://github.com/NVIDIA/dgx-spark-playbooks/blob/main/nvidia/vllm/README.md
+  - https://dev.to/conatusai/dgx-spark-gb10-bare-metal-vllm-the-install-that-works-two-landmines-measured-timings-32mp

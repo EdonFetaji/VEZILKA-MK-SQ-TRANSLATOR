@@ -66,6 +66,8 @@ def check_software(r: Report, cfg: dict[str, Any] | None = None) -> None:
                     warn=True)
     trl = version_of("trl")
     r.check(trl == TRL_PIN, f"trl == {TRL_PIN}", str(trl))
+    tf = version_of("transformers")
+    r.check(tf is not None, "transformers", f"{tf} (tested with 5.24.1 and 5.20.2)")
     vv = version_of("vllm")
     need = bool(cfg["grpo"].get("use_vllm")) if cfg else False
     if vv is None:
@@ -83,6 +85,30 @@ def check_software(r: Report, cfg: dict[str, Any] | None = None) -> None:
         r.check(Version(pv) >= Version(PEFT_MIN), f"peft >= {PEFT_MIN}", pv)
     for mod in ("sacrebleu", "httpx", "datasets", "safetensors"):
         r.check(version_of(mod) is not None or importlib.util.find_spec(mod) is not None, f"{mod} importable")
+
+
+#: The NGC container's versions (nvcr.io/nvidia/vllm:26.11-py3) and our pinned extras; prefix match.
+CONTAINER_PINS = {"vllm": "0.33.0", "torch": "2.15.0a0", "transformers": "5.20.2", "trl": "1.19.0"}
+
+
+def in_container(env: dict[str, str] | None = None, dockerenv: str = "/.dockerenv") -> bool:
+    """Running inside a container (Docker marker file, or the NVIDIA image's build env vars)."""
+    import os
+    from pathlib import Path
+
+    env = os.environ if env is None else env
+    return Path(dockerenv).exists() or bool(env.get("NVIDIA_BUILD_ID") or env.get("NVIDIA_PYTORCH_VERSION"))
+
+
+def check_container(r: Report, versions: dict[str, str | None] | None = None) -> None:
+    """Inside the NGC container: the container's python (not the uv venv) and the pinned versions."""
+    import sys as _sys
+
+    versions = versions or {m: version_of(m) for m in CONTAINER_PINS}
+    r.check(".venv" not in _sys.prefix, "container python (not the repo's uv .venv)", _sys.prefix)
+    for mod, want in CONTAINER_PINS.items():
+        have = versions.get(mod)
+        r.check(bool(have) and str(have).startswith(want), f"container pin {mod} == {want}*", str(have))
 
 
 def check_hf(r: Report, cfg: dict[str, Any]) -> None:
@@ -113,6 +139,47 @@ def check_env(r: Report, cfg: dict[str, Any]) -> None:
         return
     for var, ok in env_status(cfg["judges"]).items():
         r.check(ok, f"env {var} set")
+
+
+JUDGE_PROBE = ("mk-sq", "legal", "Овој закон влегува во сила осмиот ден од денот на објавувањето.",
+               "Ky ligj hyn në fuqi ditën e pestë nga dita e botimit.")  # planted number error (осмиот = eighth)
+
+
+def check_judges_live(r: Report, cfg: dict[str, Any], transport=None, env: dict[str, str] | None = None) -> None:
+    """One real judge call per configured model (``judges.use``), no retries: an HTTP error (e.g. LiteLLM's 500 for a
+    misconfigured route) or an unparseable reply FAILS here instead of silently costing the run its judge term."""
+    import time
+
+    from src.rl import judge_prompt
+    from src.rl.judges import build_panel, parse_reply, redact, run_sync
+
+    jcfg = cfg["judges"]
+    if not jcfg.get("enabled"):
+        return
+    try:
+        panel = build_panel(jcfg, None, env=env, transport=transport)
+    except SystemExit as e:  # env vars missing: already reported by check_env
+        r.line("FAIL", "judge call", str(e))
+        return
+    msgs = judge_prompt.build_messages(*JUDGE_PROBE)
+
+    async def call(c):
+        t0 = time.monotonic()
+        text = await c.transport.chat(msgs, model=c.model, max_tokens=c.max_tokens, temperature=c.temperature,
+                                      schema=judge_prompt.SCHEMA if c.guided_json else None, extra_body=c.extra_body)
+        return parse_reply(text), time.monotonic() - t0
+
+    for name, c in panel.clients.items():
+        try:
+            errors, dt = run_sync(call(c))
+        except Exception as e:  # noqa: BLE001 (HTTP / parse / transport: all FAIL, with the server's message)
+            r.line("FAIL", f"judge call {name} ({c.model})", redact(f"{type(e).__name__}: {e}"))
+            continue
+        flagged = any(e.get("severity") == "major" for e in errors)
+        r.line("PASS", f"judge call {name} ({c.model})",
+               f"{dt:.1f} s, valid JSON, {len(errors)} error(s); planted number error "
+               f"{'caught' if flagged else 'NOT flagged as major (check the judge)'}")
+    run_sync(panel.aclose())
 
 
 def check_files(r: Report, cfg: dict[str, Any]) -> None:
@@ -252,12 +319,19 @@ def main(argv: list[str] | None = None) -> int:
     ap.add_argument("--vllm", action="store_true")
     ap.add_argument("--arpo-build", action="store_true")
     ap.add_argument("--vllm-server", action="store_true")
+    ap.add_argument("--profile", default=None, help="check this config profile (e.g. fast_hf_judged)")
+    ap.add_argument("--no-judge-call", action="store_true", help="skip the live judge call (judges enabled)")
     args = ap.parse_args(argv)
-    cfg = C.load(args.config)
+    cfg = C.load(args.config, profile=args.profile)
     r = Report()
+    if in_container():
+        print("(running inside a container: checking the NGC vLLM pins)")
+        check_container(r)
     check_software(r, cfg)
     check_hf(r, cfg)
     check_env(r, cfg)
+    if not args.no_judge_call:
+        check_judges_live(r, cfg)
     check_files(r, cfg)
     try:
         check_grpo_args(r, cfg)

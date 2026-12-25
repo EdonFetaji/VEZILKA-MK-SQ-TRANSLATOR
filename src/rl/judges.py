@@ -104,7 +104,7 @@ class OpenAITransport:
         except httpx.TransportError as e:
             raise TransientError(f"transport: {type(e).__name__}") from None
         if r.status_code == 429 or r.status_code >= 500:
-            raise TransientError(f"http {r.status_code}")
+            raise TransientError(f"http {r.status_code}: {r.text[:200]}")
         if r.status_code >= 400:
             raise PermanentError(f"http {r.status_code}: {r.text[:200]}")
         try:
@@ -212,56 +212,83 @@ class JudgeClient:
     def __post_init__(self) -> None:
         self._sem: asyncio.Semaphore | None = None
         self._sem_loop: asyncio.AbstractEventLoop | None = None
+        self._probe: asyncio.Lock | None = None
         self._fails_in_row = 0
         self._open_until = 0.0
+        self._tripped = False  # the breaker has opened: after the cooldown, calls go through one probe at a time
 
     def _record(self, ok: bool) -> None:
         if ok:
             self._fails_in_row = 0
+            self._tripped = False
             return
         self._fails_in_row += 1
         if self.breaker_failures and self._fails_in_row >= self.breaker_failures:
             self._open_until = time.monotonic() + self.breaker_cooldown_s
-            self._fails_in_row = 0
+            self._tripped = True
+            # half-open after the cooldown: the first call is a probe, and one more failure re-opens the breaker
+            # (a dead model costs one probe per cooldown, not another `breaker_failures` retried calls)
+            self._fails_in_row = self.breaker_failures - 1
 
     def _semaphore(self) -> asyncio.Semaphore:
         loop = asyncio.get_running_loop()
         if self._sem is None or self._sem_loop is not loop:
             self._sem, self._sem_loop = asyncio.Semaphore(max(1, int(self.concurrency))), loop
+            self._probe = asyncio.Lock()
         return self._sem
+
+    def is_open(self) -> bool:
+        return time.monotonic() < self._open_until
+
+    def note_deadline(self) -> None:
+        """A step deadline cut this judge's calls short, or a call raised an unexpected error: one failure toward the
+        breaker."""
+        self._record(False)
 
     async def judge(self, item: JudgeItem) -> JudgeResult:
         key = self.cache.key(self.model, item)
         hit = self.cache.get(key)
         if hit is not None:
             return JudgeResult(True, hit, cached=True)
-        if time.monotonic() < self._open_until:  # circuit open: the server is down, don't wait on it
+        if self.is_open():  # circuit open: the server is down, don't wait on it
             return JudgeResult(False, None, failure="circuit")
         msgs = judge_prompt.build_messages(item.direction, item.domain, item.source, item.translation)
         schema = judge_prompt.SCHEMA if self.guided_json else None
         failure, attempts, t0 = "http", 0, time.monotonic()
         async with self._semaphore():
-            for attempt in range(self.retries + 1):
-                attempts = attempt + 1
-                try:
-                    text = await self.transport.chat(msgs, model=self.model, max_tokens=self.max_tokens,
-                                                     temperature=self.temperature, schema=schema,
-                                                     extra_body=self.extra_body)
-                    errors = parse_reply(text)
-                except PermanentError:
-                    failure = "permanent"
-                    break
-                except ParseError:
-                    failure = "parse"
-                except TransientError as e:
-                    failure = "timeout" if str(e).startswith("timeout") else "http"
-                else:
-                    self.cache.put(key, self.model, errors)
-                    self._record(True)
-                    return JudgeResult(True, errors, latency_s=time.monotonic() - t0, attempts=attempts)
-                if attempt < self.retries:
-                    delay = min(self.backoff_max_s, self.backoff_s * 2 ** attempt)
-                    await asyncio.sleep(delay * (0.5 + random.random() / 2))
+            # re-check after the queue: calls started together all passed the check above before the first failed
+            if self.is_open():
+                return JudgeResult(False, None, failure="circuit")
+            if self._tripped:  # half-open: one probe at a time; the others wait and then see its outcome
+                async with self._probe:
+                    return await self._attempts(item, key, msgs, schema, t0)
+            return await self._attempts(item, key, msgs, schema, t0)
+
+    async def _attempts(self, item: JudgeItem, key: str, msgs, schema, t0: float) -> JudgeResult:
+        failure, attempts = "http", 0
+        for attempt in range(self.retries + 1):
+            if self.is_open():  # tripped meanwhile (e.g. by the probe ahead of us): stop, no extra failure counted
+                return JudgeResult(False, None, failure="circuit", latency_s=time.monotonic() - t0, attempts=attempts)
+            attempts = attempt + 1
+            try:
+                text = await self.transport.chat(msgs, model=self.model, max_tokens=self.max_tokens,
+                                                 temperature=self.temperature, schema=schema,
+                                                 extra_body=self.extra_body)
+                errors = parse_reply(text)
+            except PermanentError:
+                failure = "permanent"
+                break
+            except ParseError:
+                failure = "parse"
+            except TransientError as e:
+                failure = "timeout" if str(e).startswith("timeout") else "http"
+            else:
+                self.cache.put(key, self.model, errors)
+                self._record(True)
+                return JudgeResult(True, errors, latency_s=time.monotonic() - t0, attempts=attempts)
+            if attempt < self.retries:
+                delay = min(self.backoff_max_s, self.backoff_s * 2 ** attempt)
+                await asyncio.sleep(delay * (0.5 + random.random() / 2))
         self._record(False)
         return JudgeResult(False, None, failure=failure, latency_s=time.monotonic() - t0, attempts=attempts)
 
@@ -299,20 +326,52 @@ def run_sync(coro):
 
 
 class JudgePanel:
-    """Both judges on the same items, concurrently (each judge respects its own concurrency limit)."""
+    """Both judges on the same items, concurrently (each judge respects its own concurrency limit).
 
-    def __init__(self, clients: dict[str, JudgeClient]) -> None:
+    ``deadline_s``: wall-clock budget for one ``run`` (one RL step). Calls still pending at the deadline are
+    cancelled and returned as failed (``failure="deadline"``), so a hung or slow server costs at most this long per
+    step and only the judge term is dropped."""
+
+    def __init__(self, clients: dict[str, JudgeClient], deadline_s: float | None = None) -> None:
         self.clients = clients
+        self.deadline_s = deadline_s
 
     @property
     def names(self) -> list[str]:
         return list(self.clients)
 
     def run(self, items: Sequence[JudgeItem]) -> dict[str, list[JudgeResult]]:
+        uniq = list(dict.fromkeys(items))
+
         async def go():
             try:
-                res = await asyncio.gather(*(c.judge_many(items) for c in self.clients.values()))
-                return dict(zip(self.clients, res, strict=True))
+                tasks = {(n, it): asyncio.ensure_future(c.judge(it)) for n, c in self.clients.items() for it in uniq}
+                _, pending = await asyncio.wait(tasks.values(), timeout=self.deadline_s)
+                for t in pending:
+                    t.cancel()
+                if pending:
+                    await asyncio.gather(*pending, return_exceptions=True)
+                    for n, c in self.clients.items():
+                        if any(tasks[(n, it)] in pending for it in uniq):
+                            c.note_deadline()
+                out = {}
+                for n, c in self.clients.items():
+                    res = {}
+                    for it in uniq:
+                        t = tasks[(n, it)]
+                        if t in pending or t.cancelled():
+                            res[it] = JudgeResult(False, None, failure="deadline")
+                            continue
+                        exc = t.exception()
+                        if exc is None:
+                            res[it] = t.result()
+                        elif isinstance(exc, Exception):  # unexpected (decode / ssl / KeyError ...): a failed call,
+                            c.note_deadline()            # counted toward the breaker; only the judge term drops
+                            res[it] = JudgeResult(False, None, failure=f"error:{type(exc).__name__}")
+                        else:  # KeyboardInterrupt, SystemExit: never swallowed
+                            raise exc
+                    out[n] = [res[it] for it in items]
+                return out
             finally:
                 await self.aclose()  # the http clients belong to this loop
 
@@ -330,10 +389,21 @@ class JudgePanel:
             c.cache.close()
 
 
+def active_models(jcfg: dict[str, Any]) -> dict[str, dict[str, Any]]:
+    """The judge models to run: ``judges.models`` filtered by ``judges.use`` (null = all)."""
+    use = jcfg.get("use")
+    if not use:
+        return dict(jcfg["models"])
+    unknown = [n for n in use if n not in jcfg["models"]]
+    if unknown:
+        raise SystemExit(f"judges.use names unknown judge models {unknown}; known: {sorted(jcfg['models'])}")
+    return {n: jcfg["models"][n] for n in use}
+
+
 def env_status(jcfg: dict[str, Any], env: dict[str, str] | None = None) -> dict[str, bool]:
-    """Which judge env vars are set (values never returned)."""
+    """Which judge env vars are set (values never returned); only the models in ``judges.use``."""
     env = os.environ if env is None else env
-    names = [jcfg["base_url_env"], jcfg["api_key_env"], *(m["model_env"] for m in jcfg["models"].values())]
+    names = [jcfg["base_url_env"], jcfg["api_key_env"], *(m["model_env"] for m in active_models(jcfg).values())]
     return {n: bool(env.get(n)) for n in names}
 
 
@@ -349,7 +419,7 @@ def build_panel(jcfg: dict[str, Any], cache_path: str | Path | None, env: dict[s
         transport = OpenAITransport(env[jcfg["base_url_env"]], env[jcfg["api_key_env"]], float(jcfg["timeout_s"]))
     cache = JudgeCache(cache_path)
     clients = {}
-    for name, m in jcfg["models"].items():
+    for name, m in active_models(jcfg).items():
         clients[name] = JudgeClient(name=name, model=env.get(m["model_env"], name), transport=transport, cache=cache,
                                     concurrency=int(m.get("concurrency", 1)), retries=int(jcfg["retries"]),
                                     max_tokens=int(jcfg["max_tokens"]), temperature=float(jcfg["temperature"]),
@@ -357,7 +427,16 @@ def build_panel(jcfg: dict[str, Any], cache_path: str | Path | None, env: dict[s
                                     extra_body=dict(m.get("extra_body") or {}),
                                     breaker_failures=int((jcfg.get("circuit_breaker") or {}).get("failures", 20)),
                                     breaker_cooldown_s=float((jcfg.get("circuit_breaker") or {}).get("cooldown_s", 300)))
-    return JudgePanel(clients)
+    deadline = jcfg.get("step_deadline_s")
+    return JudgePanel(clients, deadline_s=float(deadline) if deadline else None)
+
+
+_SECRETS = re.compile(r"(?i)\bbearer\s+\S+|\bsk-[A-Za-z0-9_\-]{4,}|\b[A-Za-z0-9_\-]{32,}\b")
+
+
+def redact(text: str) -> str:
+    """Mask anything key-like (``sk-...``, ``Bearer ...``, long tokens) before a server message is printed."""
+    return _SECRETS.sub("[REDACTED]", str(text))
 
 
 def load_dotenv(path: str | Path) -> int:

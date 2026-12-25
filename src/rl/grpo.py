@@ -23,6 +23,22 @@ from src.rl import config as C
 # TrainerCallback is imported lazily (transformers) so the module imports fast in tests without a model.
 
 
+def length_buckets(rows: list[dict[str, Any]], batch: int, seed: int, chunk_batches: int = 8) -> list[dict[str, Any]]:
+    """Order rows so each consecutive block of ``batch`` prompts (one generation batch, read in order by TRL's sampler
+    with ``shuffle_dataset=False``) has similar source lengths: seeded shuffle, sort within chunks of
+    ``batch * chunk_batches`` rows by source length, cut into batches, shuffle the batch order. Every row exactly once."""
+    import numpy as np
+
+    rng = np.random.default_rng(seed)
+    order = [rows[i] for i in rng.permutation(len(rows))]
+    size = batch * chunk_batches
+    batches = []
+    for c in range(0, len(order), size):
+        chunk = sorted(order[c:c + size], key=lambda r: len(r["src"]))
+        batches += [chunk[b:b + batch] for b in range(0, len(chunk), batch)]
+    return [r for i in rng.permutation(len(batches)) for r in batches[i]]
+
+
 def train_dataset(processor, rows: list[dict[str, Any]]):
     import datasets
     from src.rl.common import render_prompts
@@ -150,6 +166,28 @@ def parse_stop_at(text: str | None):
     return t if t.tzinfo else t.astimezone()
 
 
+def resolve_stop(stop_at: str | None = None, hours: float | None = None, now=None):
+    """The wall-clock stop from ``--stop-at`` (ISO time) or ``--hours`` (now + H). A time that is already past is
+    refused: a stale date would otherwise end the run cleanly after its first step."""
+    from datetime import UTC, datetime, timedelta
+
+    now = now or datetime.now(UTC)
+    if stop_at and hours is not None:
+        raise SystemExit("give --stop-at or --hours, not both")
+    if hours is not None:
+        if hours <= 0:
+            raise SystemExit(f"--hours must be > 0 (got {hours})")
+        return now + timedelta(hours=hours)
+    if stop_at and datetime.fromisoformat(stop_at).tzinfo is None:
+        # a naive time is read in the process's time zone, and the NGC container runs in UTC (1 h off here)
+        raise SystemExit(f"--stop-at {stop_at} has no UTC offset: write e.g. {stop_at}+01:00, or use --hours H")
+    stop = parse_stop_at(stop_at)
+    if stop is not None and stop <= now:
+        raise SystemExit(f"--stop-at {stop.isoformat()} is in the past (now {now.astimezone().isoformat(timespec='minutes')});"
+                         " use --hours H for a duration")
+    return stop
+
+
 def alarm_rows(n: int) -> dict[str, list[dict]]:
     """First ``n`` rows of FLORES_DEV and GAZ_DEV (fixed), per direction, in decode.py's row format."""
     from src.eval.decode import load_rows
@@ -222,7 +260,9 @@ def grpo_args(cfg: dict[str, Any], output_dir: str, max_steps: int | None = None
         vllm_max_model_length=int(g["vllm_max_model_length"]), mask_truncated_completions=False,
         gradient_checkpointing=bool(g["gradient_checkpointing"]), bf16=bool(g["bf16"]),
         report_to=g.get("report_to", []), seed=int(cfg["seed"]), remove_unused_columns=False,
-        log_completions=True, num_completions_to_print=0, save_only_model=False, **vllm_server_kwargs(g))
+        log_completions=True, num_completions_to_print=0, save_only_model=False,
+        shuffle_dataset=not g.get("length_bucketing", False),  # bucketed rows must be read in their order
+        **vllm_server_kwargs(g))
     if not kw["use_vllm"]:  # transformers.generate: KV cache explicitly on (TRL turns gradient checkpointing off
         kw["generation_kwargs"] = {"use_cache": True}  # around generate); vLLM would reject this key
     kw.update(over)
@@ -245,6 +285,8 @@ def train(cfg: dict[str, Any], *, model=None, processor=None, rows: list[dict[st
     rows = rows if rows is not None else read_jsonl(C.out_dir(cfg) / "data" / "grpo_train.jsonl")
     model = model or load_policy(cfg)
     model.generation_config.eos_token_id = sorted(stop_ids(processor))  # <end_of_turn> ends a completion
+    if cfg["grpo"].get("length_bucketing"):
+        rows = length_buckets(rows, int(cfg["grpo"]["prompts_per_step"]), int(cfg["seed"]))
     reward = reward or build_reward(cfg, processor)
     StepStats, ForgettingAlarm, StopAt = _callbacks()
     stats_cb = StepStats(out / "step_stats.jsonl")
@@ -275,14 +317,18 @@ def smoke_limit(cfg: dict[str, Any]) -> float:
                  else s.get("max_seconds_per_step_hf", s["max_seconds_per_step"]))
 
 
-def projected_steps(mean_step_s: float, stop_at, now=None) -> int | None:
+LIFTED_MAX_STEPS = 100_000  # with --hours / --stop-at the wall clock governs, not grpo.max_steps
+
+
+def projected_steps(mean_step_s: float, stop_at, now=None, cap: int | None = None) -> int | None:
     """Optimizer steps that fit between now and ``stop_at`` at ``mean_step_s`` per step."""
     from datetime import UTC, datetime
 
     if stop_at is None or not mean_step_s or mean_step_s != mean_step_s:
         return None
     left = (stop_at - (now or datetime.now(UTC))).total_seconds()
-    return max(0, int(left // mean_step_s))
+    n = max(0, int(left // mean_step_s))
+    return min(n, cap) if cap else n
 
 
 def smoke_report(cfg: dict[str, Any], stats_cb, wall_s: float, stop_at=None) -> dict[str, Any]:
@@ -301,13 +347,16 @@ def smoke_report(cfg: dict[str, Any], stats_cb, wall_s: float, stop_at=None) -> 
     kl = last.get("kl")
     lr = last.get("reward/len_ratio_hyp_ref")
     lo, hi = s["length_ratio"]
-    rep = {"steps": len(stats_cb.steps), "wall_s": round(wall_s, 1), "mean_step_s": round(mean, 1),
+    g = cfg["grpo"]
+    rep = {"profile": cfg.get("profile", "default"),
+           "per_step": f"{g['prompts_per_step']} prompts x G={g['num_generations']}, <= {g['max_completion_length']} tokens",
+           "steps": len(stats_cb.steps), "wall_s": round(wall_s, 1), "mean_step_s": round(mean, 1),
            "max_step_s": round(max(steps), 1) if steps else None,
            "peak_gb": round(torch.cuda.max_memory_allocated() / 1e9, 1) if torch.cuda.is_available() else None,
            "kl_last": kl, "len_ratio_last": lr, "phases_last_s": phases,
            "limit_s": smoke_limit(cfg), "generation": "vllm" if cfg["grpo"].get("use_vllm") else "transformers",
            "pass_speed": bool(mean <= smoke_limit(cfg)),
-           "stop_at": stop_at.isoformat() if stop_at else None, "projected_steps_to_stop_at": projected_steps(mean, stop_at),
+           "stop_at": stop_at.isoformat() if stop_at else None, "projected_steps_to_stop_at": projected_steps(mean, stop_at, cap=LIFTED_MAX_STEPS),
            "fallback_lr_2e-6": bool((kl is not None and kl > float(s["kl_max"]))
                                     or (lr is not None and not lo <= lr <= hi))}
     rep["PASS"] = rep["pass_speed"]
@@ -320,24 +369,42 @@ def main(argv: list[str] | None = None) -> int:
     ap.add_argument("--max-steps", type=int, default=None)
     ap.add_argument("--smoke", action="store_true", help="50 steps (or --max-steps), timing + memory, PASS/FAIL")
     ap.add_argument("--resume", action="store_true", help="resume from the last checkpoint in the output dir")
-    ap.add_argument("--stop-at", default=None, metavar="ISO-TIME",
-                    help="wall-clock stop, e.g. 2026-12-18T20:00 (local): save a checkpoint and exit cleanly; with --smoke "
-                         "only used to print the projected number of steps")
+    ap.add_argument("--profile", default=None, help="config profile, e.g. fast_hf (no vLLM: G=4, 16 prompts, 256 tokens)")
+    when = ap.add_mutually_exclusive_group()
+    when.add_argument("--stop-at", default=None, metavar="ISO-TIME",
+                      help="wall-clock stop WITH an offset, e.g. 2026-12-28T20:00+01:00: save a checkpoint and exit cleanly; "
+                           "with --smoke only used to print the projected number of steps. Past or offset-less "
+                           "times are refused (prefer --hours)")
+    when.add_argument("--hours", type=float, default=None, metavar="H",
+                      help="stop after H hours from now (same as --stop-at now+H)")
+    ap.add_argument("--judge-mode", choices=("log_only", "reward"), default=None,
+                    help="override judges.mode (judged profiles default to log_only)")
     args = ap.parse_args(argv)
     from src.rl.judges import load_dotenv
 
     load_dotenv(C.REPO_ROOT / ".env")
-    cfg = C.load(args.config)
+    cfg = C.load(args.config, profile=args.profile,
+                 overrides={"judges.mode": args.judge_mode} if args.judge_mode else None)
+    if args.judge_mode and not cfg["judges"].get("enabled"):
+        raise SystemExit(f"--judge-mode {args.judge_mode} needs the judge on: use a *_judged profile "
+                         "(fast_hf_judged, vllm_judged)")
+    stop = resolve_stop(args.stop_at, args.hours)
+    max_steps = args.max_steps
+    if stop is not None:
+        print(f"stop at {stop.astimezone().isoformat(timespec='minutes')}")
+        if max_steps is None and not args.smoke:
+            max_steps = LIFTED_MAX_STEPS  # grpo.max_steps (600) would otherwise end the run first
+
     out = None
     if args.smoke:
         out = str(C.out_dir(cfg) / f"{cfg['run_id']}-smoke")
-    stop = parse_stop_at(args.stop_at)
     # in a smoke test --stop-at only feeds the projection (the smoke run itself is 50 steps)
-    _, rep = train(cfg, max_steps=args.max_steps or (50 if args.smoke else None), smoke=args.smoke,
+    _, rep = train(cfg, max_steps=max_steps or (50 if args.smoke else None), smoke=args.smoke,
                    output_dir=out, resume=args.resume, stop_at=None if args.smoke else stop,
                    smoke_stop_at=stop if args.smoke else None)
     print(json.dumps(rep, indent=2))
     if args.smoke:
+        print(f"profile {rep['profile']}: {rep['per_step']}")
         print("SMOKE " + ("PASS" if rep["PASS"] else "FAIL") + f": {rep['mean_step_s']} s/step "
               f"(limit {rep['limit_s']:.0f}, {rep['generation']}), peak {rep['peak_gb']} GB, KL {rep['kl_last']}, "
               f"len ratio {rep['len_ratio_last']}" + ("; plan fallback: LR 2e-6" if rep["fallback_lr_2e-6"] else ""))

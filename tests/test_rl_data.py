@@ -108,3 +108,59 @@ def test_arpo_pairs():
     pairs, stats = build_pairs([row, flat], {"min_reward_gap": 0.5, "min_chrf_gap": 2.0})
     assert stats == {"sources": 2, "pairs": 1, "skipped": 1}
     assert pairs[0]["chosen"] == "best" and pairs[0]["rejected"] == "broken"
+
+
+# ── garble filter (PDF-extraction debris) ──────────────────────────────────────────────────────────────────────────
+GARBAGE = [
+    "(2) Kë hilli i ë i dhë ë ë bëh 11 ë ë",
+    "tarifa mesatare minimale 26,81 den/m³; if k i l 26 95",
+    "\"B i i ë d j ë ë f j dhj",
+    "pas pë q t të tua ga o s o ;",
+    "o eve g e s o . (4) Të gjitha të dhënat ruhen në arkivin e komunës.",
+    "Komisioni formohet nga revizori kryesor shtetëror sipas nevojës. (3) K i i i ë bëh j ë ë ë ë ilë",
+    "Се ревидираат условите за техничка исправност на возилата. (2) И ј Р б М",
+    "1. Revokohet leja për punë e agjentes së investimeve nga Makedonska Kamenicë. j l f hih",
+]
+CLEAN = [
+    "Në nenin 9-а, në paragrafin 1 shtohet nënparagraf i ri 1, si më poshtë:",
+    "Ky ligj hyn në fuqi në ditën e tetë nga dita e botimit në “Gazetën Zyrtare të Republikës së Maqedonisë”.",
+    "Që të mos i jepet e drejta, ai duhet të paraqesë kërkesë me shkrim në afat prej 15 ditësh.",
+    "Во член 5 став 1 точка а) по зборот „и“ се додаваат зборовите „на РМ и ЕУ“.",
+    "Ако не се исполнети условите од ставот 2 на овој член, барањето ќе се одбие со решение.",
+    "KSTAR KSG-250UH, 250 kW, трифазен, 5 инвертори со моќност од 250 kW во член II став IV",
+    "Pas nenit 5 shtohen gjashtë nene të reja 5-а, 5-b, 5-v, 5- g, 5-d dhe 5-gj, si vijojnë:",
+    "Me këtë rregullore përcaktohen kushtet që duhet t'i plotësojë personi i cili do të jetë i punësuar.",
+]
+
+
+def test_garbled_flags_pdf_debris():
+    from src.rl.data import garbled
+
+    for t in GARBAGE:
+        assert garbled(t), t
+
+
+def test_garbled_keeps_clean_legal_text_with_short_words():
+    from src.rl.data import garbled
+
+    for t in CLEAN:
+        assert not garbled(t), t
+
+
+def test_build_drops_garbled_rows_and_holdout_with_the_knob():
+    good_sq = "Kjo është fjalia juridike numër {i} për testimin e filtrit sot."
+    legal = [legal_row(i, f"A{i % 5}") for i in range(20)]
+    legal += [legal_row(100 + i, "F0", sl="L_FRESH") for i in range(6)]  # holdout_issues 1 -> F0 held out
+    bad = [legal_row(300 + i, f"A{i % 5}") for i in range(5)] + [legal_row(400, "F0", sl="L_FRESH")]
+    for i, r in enumerate(bad):
+        r["sq"] = good_sq.format(i=300 + i) + " K i i i ë bëh j ë ë ë ë ilë"
+    general = [{"mk": f"Општа реченица број {i} за весникот и вестите денеска.",
+                "sq": f"Fjali e përgjithshme numër {i} për gazetën dhe lajmet sot." + (" o s o ë j ë" if i < 3 else ""),
+                "doc_id": f"g{i}", "source_id": "SETIMES"} for i in range(10)]
+    on = {**DCFG, "garble_filter": {"enabled": True, "min_run": 4}}
+    cands, hold, stats = build(on, legal + bad, general, [], n_tokens=wc, seed=1, log=lambda *_: None)
+    assert stats["legal_drops"]["garbled"] == 5 and stats["general_drops"]["garbled"] == 3
+    assert stats["holdout_drops"]["garbled"] == 1 and len(hold) == 6
+    assert not any("bëh" in c["src"] + c["ref"] or "o s o" in c["src"] + c["ref"] for c in cands)
+    _, hold_off, stats_off = build(DCFG, legal + bad, general, [], n_tokens=wc, seed=1, log=lambda *_: None)
+    assert stats_off["legal_drops"]["garbled"] == 0 and len(hold_off) == 7  # knob off: nothing dropped

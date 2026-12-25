@@ -124,8 +124,16 @@ def test_too_many_failed_calls_drop_only_the_judge_term():
     assert stats["judge/term_dropped"] == 1.0 and stats["judge/disabled"] == 0.0
 
 
+class DeadPanel(FakePanel):
+    """Every call of BOTH judges fails (with one judge down the other carries the step: test_rl_judged.py)."""
+
+    def run(self, items):
+        self.calls += len(items)
+        return {n: [JudgeResult(False, failure="http") for _ in items] for n in self.names}
+
+
 def test_judges_switch_off_after_n_dropped_steps_in_a_row():
-    panel = FakePanel(lambda t: [], fail=set(range(100)))  # every qwen call fails
+    panel = DeadPanel(lambda t: [])  # every call of both judges fails
     rw = CombinedReward({**RCFG, "max_judge_skips": 3}, {"enabled": True, "coverage": 1.0}, num_generations=4,
                         metricx=None, panel=panel)
     for step in range(3):

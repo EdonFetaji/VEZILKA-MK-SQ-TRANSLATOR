@@ -54,3 +54,11 @@ data/cache/
 
 # ── Diploma thesis drafts, mentor emails and notes (local only) ──
 thesis/
+
+# ── MOOSEDev project memory (local only, never pushed) ──
+# graph store + kg.nq, MCP config, its skills/settings, and its git attributes
+/.moosedev/
+/.mcp.json
+/.claude/
+/.gitattributes
+/.env

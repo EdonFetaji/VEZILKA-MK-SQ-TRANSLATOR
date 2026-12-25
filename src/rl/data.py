@@ -11,7 +11,7 @@
 * One direction per row (legal 65/35 mk->sq/sq->mk, general 50/50), seeded.
 
 * Pre-filter (deadline path, no offline 8-sample variance filter): < ``min_src_words`` words, titles, number-/
-  formula-only rows, exact duplicates, and rows matching or sharing an n-gram with the held-out issues.
+  formula-only rows, PDF-extraction debris on either side (``garble_filter``; also applied to the hold-out), exact duplicates, and rows matching or sharing an n-gram with the held-out issues.
 
 Writes ``<out_dir>/data/grpo_train.jsonl`` (= ``candidates.jsonl``), ``holdout.jsonl`` and ``data_stats.json``.
 Optional: ``python -m src.rl.sample --stage greedy`` drops rows TG-20 already translates at chrF >= 95.
@@ -69,6 +69,61 @@ def letter_share(text: str) -> float:
     return sum(c.isalpha() for c in chars) / len(chars) if chars else 0.0
 
 
+# Real one- and two-letter words (sq, mk): they never count as PDF-extraction debris on their own
+SHORT_WORDS = frozenset("""
+e i në ne të te u a që qe me se si po jo ka do ta na ju ai ky ti un ia ua ma sh nr dt ri ni ty ja së më as kë
+и а во на за од со не се ќе да по ги го ја ми ти му ни ви им е ко до ли си ме те би ве ке нѐ ѝ ке бр ст чл
+km kg kw kv mw kwh mm cm ha mg ml dl hl gj eu ue br st cl el
+""".split())
+_ROMAN = re.compile(r"^(?=[ivxlcdm]+$)m{0,3}(cm|cd|d?c{0,3})(xc|xl|l?x{0,3})(ix|iv|v?i{0,3})$")
+_LIST_MARK = re.compile(r"^\(?\w{1,2}[).]$")  # a) б) 1) (i) 2. - list markers / abbreviations ending in "." or ")"
+
+
+def junk_token(tok: str) -> bool | None:
+    """True: a 1-2 character fragment that is not a word (``ë``, ``hj``, ``q``); False: a normal token;
+    None: neutral (digits, punctuation, list markers): neither counts nor breaks a run."""
+    core = "".join(c for c in tok if c.isalnum())
+    if not core or any(c.isdigit() for c in core) or _LIST_MARK.match(tok):  # 9-а, 5-b, m2: references, units
+        return None
+    if len(core) > 2:
+        return False
+    low = core.casefold()
+    if low in SHORT_WORDS or (core.isupper() and (_ROMAN.match(low) or len(core) == 2)):  # II, IV; RM, ЕУ: acronyms
+        return False
+    return True
+
+
+def garbled(text: str, min_run: int = 4, window: int = 6, min_share: float = 0.25, min_junk: int = 3) -> bool:
+    """PDF-extraction debris: letters dropped, leaving runs of 1-3 character fragments
+    ("Kë hilli i ë i dhë ë ë bëh", "të i i i l it të j tit j tik"). Flags a text with
+    * ``min_run`` junk fragments in a row (real short words and digits are skipped inside a run), or
+    * ``window`` tokens in a row that are all <= 3 characters, ``min_junk`` of them junk, or
+    * ``min_junk`` junk fragments among the first or last ``window - 1`` tokens (a debris head or tail), or
+    * >= ``min_junk`` fragments making up >= ``min_share`` of its tokens."""
+    run = junk = 0
+    toks: list[tuple[bool, int]] = []  # (junk, core length) of the non-neutral tokens
+    for tok in str(text).split():
+        j = junk_token(tok)
+        if j is None:
+            continue
+        size = sum(c.isalnum() for c in tok)
+        toks.append((j, size))
+        if j:
+            junk += 1
+            run += 1
+            if run >= min_run:
+                return True
+        elif size > 2:
+            run = 0  # a real word ends the run; a real SHORT word (i, të, на) does not
+        w = toks[-window:]
+        if len(w) == window and all(n <= 3 for _, n in w) and sum(x for x, _ in w) >= min_junk:
+            return True
+    edges = (toks[:window - 1], toks[-(window - 1):])  # a debris head or tail: "... Tanja Malçev. j l f hih"
+    if len(toks) >= window and any(sum(x for x, _ in e) >= min_junk for e in edges):
+        return True
+    return junk >= min_junk and junk / len(toks) >= min_share
+
+
 def _truthy(v: Any) -> bool:
     return v is True or (isinstance(v, str) and v.strip().lower() in ("true", "1", "yes")) or v == 1
 
@@ -117,15 +172,27 @@ def build(dcfg: dict[str, Any], legal: Sequence[dict[str, Any]], general: Sequen
     def text_ok(r: dict[str, Any]) -> bool:  # number-/formula-only rows carry no translation signal
         return min(letter_share(r["mk"]), letter_share(r["sq"])) >= float(dcfg.get("min_letter_share", 0.5))
 
+    gf = dcfg.get("garble_filter") or {}
+
+    def is_garbled(r: dict[str, Any]) -> bool:  # PDF-extraction debris on either side poisons chrF / selection
+        if not gf.get("enabled", False):
+            return False
+        kw = {k: gf[k] for k in ("min_run", "window", "min_share", "min_junk") if k in gf}
+        return garbled(r["mk"], **kw) or garbled(r["sq"], **kw)
+
     # pass 1: the held-out L_FRESH issues (same quality filters), so training rows can be checked against them
-    holdout = []
+    holdout, holdout_garbled = [], 0
     for r in legal:
         if r.get("slice") != "L_FRESH" or r["doc_id"] not in hold:
             continue
         m = _meta(r)
         if (_truthy(m.get("is_high_quality")) and m.get("segment_type") != "title" and keep_len(r) and text_ok(r)
                 and not (deco.hit(r["mk"]) or deco.hit(r["sq"]))):
-            holdout.append(r)
+            if is_garbled(r):
+                holdout_garbled += 1
+            else:
+                holdout.append(r)
+    stats["holdout_drops"] = {"garbled": holdout_garbled}
     hdeco = Decontaminator([t for r in holdout for t in (r["mk"], r["sq"])], int(dcfg["decontam_ngram"]))
 
     seen: set[tuple[str, str]] = set()
@@ -138,8 +205,8 @@ def build(dcfg: dict[str, Any], legal: Sequence[dict[str, Any]], general: Sequen
         return False
 
     legal_ok = []
-    drops = {"holdout": len(holdout), "not_hq": 0, "title": 0, "length": 0, "numbers_only": 0, "contaminated": 0,
-             "holdout_overlap": 0, "duplicate": 0, "ref_filter": 0}
+    drops = {"holdout": len(holdout), "not_hq": 0, "title": 0, "length": 0, "numbers_only": 0, "garbled": 0,
+             "contaminated": 0, "holdout_overlap": 0, "duplicate": 0, "ref_filter": 0}
     for r in legal:
         if r.get("slice") == "L_FRESH" and r["doc_id"] in hold:
             continue
@@ -152,6 +219,8 @@ def build(dcfg: dict[str, Any], legal: Sequence[dict[str, Any]], general: Sequen
             drops["length"] += 1
         elif not text_ok(r):
             drops["numbers_only"] += 1
+        elif is_garbled(r):
+            drops["garbled"] += 1
         elif deco.hit(r["mk"]) or deco.hit(r["sq"]):
             drops["contaminated"] += 1
         elif hdeco.hit(r["mk"]) or hdeco.hit(r["sq"]):
@@ -178,7 +247,8 @@ def build(dcfg: dict[str, Any], legal: Sequence[dict[str, Any]], general: Sequen
     stats["holdout_issues"] = len(hold)
 
     srcs = set(dcfg["general_sources"]) | ({"QED"} if dcfg.get("include_qed") else set())
-    gdrops = {"source": 0, "length": 0, "numbers_only": 0, "contaminated": 0, "holdout_overlap": 0, "duplicate": 0}
+    gdrops = {"source": 0, "length": 0, "numbers_only": 0, "garbled": 0, "contaminated": 0, "holdout_overlap": 0,
+              "duplicate": 0}
     general_ok = []
     for r in general:
         if r.get("source_id") not in srcs:
@@ -187,6 +257,8 @@ def build(dcfg: dict[str, Any], legal: Sequence[dict[str, Any]], general: Sequen
             gdrops["length"] += 1
         elif not text_ok(r):
             gdrops["numbers_only"] += 1
+        elif is_garbled(r):
+            gdrops["garbled"] += 1
         elif deco.hit(r["mk"]) or deco.hit(r["sq"]):
             gdrops["contaminated"] += 1
         elif hdeco.hit(r["mk"]) or hdeco.hit(r["sq"]):

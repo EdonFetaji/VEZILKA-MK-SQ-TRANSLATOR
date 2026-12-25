@@ -26,6 +26,9 @@ data:
   decontam_ngram: 8          # drop rows sharing any 8-word n-gram with an eval set (either side)
   ref_filter: null           # e.g. {column: cometkiwi22, higher_is_better: true, drop_worst_frac: 0.10}; open decision 3
   min_letter_share: 0.5      # pre-filter: drop number-/formula-only rows (letters < this share of non-space chars)
+  garble_filter:             # drop rows whose mk OR sq side has PDF-extraction debris (runs of 1-3 char fragments,
+    enabled: true            # "Kë hilli i ë i dhë ë ë bëh"); legal + general candidates and the hold-out
+    min_run: 4               # fragments in a row (real short words e, i, të, на, ... are skipped inside a run)
   train_rows: 12000          # cap for the optional variance-filter path (sample.py --stage filter)
   greedy_filter: {enabled: false, max_chrf: 95.0}   # optional: one greedy TG-20 pass drops rows it already
                                                    # translates at chrF >= max_chrf (python -m src.rl.sample --stage greedy)
@@ -64,6 +67,10 @@ reward:
 
 judges:
   enabled: false             # deadline default (key revoked): no LLM-judge term; true needs LITELLM_* + JUDGE_*_MODEL
+  use: null                  # judge models to run (names under judges.models); null = all
+  mode: reward               # reward: the judge term enters the reward | log_only: judged and logged, weight 0
+  penalty_severity: null     # null = every error counts (major 4 / minor 1); major = only MAJOR errors
+  penalty_categories: null   # null = every category; else only these count toward the reward term
   coverage: 1.0              # fraction of groups judged per step (others: chrF + MetricX only)
   base_url_env: LITELLM_BASE_URL
   api_key_env: LITELLM_API_KEY
@@ -72,6 +79,8 @@ judges:
   retries: 4
   max_tokens: 400
   circuit_breaker: {failures: 20, cooldown_s: 300}   # after 20 failures in a row, fail fast for 5 min
+  step_deadline_s: 120       # wall-clock budget for all judge calls of one RL step; calls still pending are
+                             # cancelled and count as failed (only the judge term drops). null = no limit
   temperature: 0.0
   guided_json: true          # response_format json_schema (set false if the server refuses it); replies are
                              # always schema-validated in Python too: invalid = failed call, never "no errors"
@@ -104,6 +113,7 @@ grpo:
   max_steps: 600
   save_steps: 50
   logging_steps: 1
+  length_bucketing: false    # true: generation batches of similar source length (see profiles.fast_hf)
   use_vllm: false            # deadline default: transformers.generate with the LoRA policy (KV cache on); true = vLLM
   vllm_mode: colocate        # colocate (default) | server (vLLM on a second GPU: `trl vllm-serve --model <TG-20>`)
   vllm_server: {base_url_env: RL_VLLM_URL, host_env: RL_VLLM_HOST, port_env: RL_VLLM_PORT}   # server mode only
@@ -146,3 +156,51 @@ fast_eval:                   # python -m src.rl.fast_eval: RL checkpoint / blend
   seed: 1
   batch_size: 64             # transformers.generate path
   use_vllm: false            # deadline default; true = vLLM if installed
+
+profiles:                    # `--profile <name>`: dotted overrides on top of this file
+  fast_hf:                   # GRPO with transformers.generate in the deadline window (no vLLM)
+    grpo.use_vllm: false
+    grpo.num_generations: 4          # G = 4 (was 8)
+    grpo.prompts_per_step: 16        # 16 prompts x 4 = 64 completions per optimizer step ...
+    grpo.per_device_batch: 8         # ... = 8 per micro-batch x 8 accumulation = ONE generation batch per step
+    grpo.max_completion_length: 256  # source cap stays data.max_src_tokens = 140
+    grpo.length_bucketing: true      # similar-length prompts in the same generate call
+  vllm:                      # inside the NGC vLLM container (RUNBOOK §0b): the full recipe with vLLM colocate
+    grpo.use_vllm: true
+    sample.use_vllm: true
+    fast_eval.use_vllm: true
+  fast_hf_judged:            # fast_hf + the Qwen judge (log-only by default)
+    grpo.use_vllm: false
+    grpo.num_generations: 4
+    grpo.prompts_per_step: 16
+    grpo.per_device_batch: 8
+    grpo.max_completion_length: 256
+    grpo.length_bucketing: true
+    judges.enabled: true             # Qwen judge only (Gemma's LiteLLM route returns HTTP 500)
+    judges.use: [qwen]
+    judges.coverage: 0.25            # 1 group in 4 judged (~0.8 min/step at concurrency 1)
+    judges.timeout_s: 30             # a slow or hung server fails fast ...
+    judges.retries: 1
+    judges.step_deadline_s: 120      # ... and never holds a step for more than 2 min
+    judges.mode: log_only            # judge logged (judge/major_rate, judge/spans ...), reward untouched;
+                                     # `--judge-mode reward` adds it at weight 0.25
+    judges.penalty_severity: major   # reward mode counts only MAJOR errors ...
+    judges.penalty_categories: [accuracy, omission, number, terminology]   # ... in these categories
+    reward.weights.legal.judge: 0.25
+    reward.weights.general.judge: 0.25
+  vllm_judged:               # vllm + the Qwen judge (log-only by default)
+    grpo.use_vllm: true
+    sample.use_vllm: true
+    fast_eval.use_vllm: true
+    judges.enabled: true             # Qwen judge only (Gemma's LiteLLM route returns HTTP 500)
+    judges.use: [qwen]
+    judges.coverage: 0.25            # 1 group in 4 judged (~0.8 min/step at concurrency 1)
+    judges.timeout_s: 30             # a slow or hung server fails fast ...
+    judges.retries: 1
+    judges.step_deadline_s: 120      # ... and never holds a step for more than 2 min
+    judges.mode: log_only            # judge logged (judge/major_rate, judge/spans ...), reward untouched;
+                                     # `--judge-mode reward` adds it at weight 0.25
+    judges.penalty_severity: major   # reward mode counts only MAJOR errors ...
+    judges.penalty_categories: [accuracy, omission, number, terminology]   # ... in these categories
+    reward.weights.legal.judge: 0.25
+    reward.weights.general.judge: 0.25

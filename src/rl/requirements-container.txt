@@ -1,0 +1,27 @@
+# Extra packages for src/rl + src/eval inside the NGC vLLM container (nvcr.io/nvidia/vllm:26.11-py3:
+# vLLM 0.33.0, torch 2.15.0a0, transformers 5.20.2, Python 3.12). Install ONLY with the container's own versions pinned:
+#
+#   pip list --format=freeze | grep -iE '^(torch|torchvision|torchaudio|vllm|transformers|triton|numpy|xformers|flashinfer-python|tokenizers)==' > /tmp/pin.txt
+#   pip install -c /tmp/pin.txt -r src/rl/requirements-container.txt
+#
+# -c makes pip fail instead of replacing torch / vllm / transformers. COMET is NOT here: it runs in its own isolated
+# uv env (training_pipeline / fast_eval --comet); install uv in the container only if you need COMET there.
+trl==1.19.0
+peft>=0.17,<0.23
+accelerate>=1.12.0
+datasets>=4.7.0
+pyarrow>=21
+huggingface_hub>=0.34
+hf_xet>=1.1
+safetensors
+sacrebleu>=2.4
+sentencepiece>=0.2.0        # mT5 tokenizer (MetricX-24)
+protobuf                    # sentencepiece tokenizer conversion
+fasttext-predict>=0.9.2     # OpenLID (calibrate, wrong-language rate)
+httpx                       # LLM-judge client
+pyyaml>=6.0
+psutil
+pandas
+jinja2                      # chat templates (TRL)
+tensorboard                 # grpo.report_to: [tensorboard]
+packaging

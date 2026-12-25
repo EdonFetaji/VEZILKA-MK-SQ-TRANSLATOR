@@ -154,6 +154,10 @@ def run_set(q: Qwen, inst: Instruction, rows: list[dict[str, Any]], name: str, d
 
 
 def main(argv: list[str] | None = None) -> int:
+    from src.rl.judges import load_dotenv
+
+    load_dotenv(ROOT / ".env")  # gitignored LITELLM_* / QWEN_MODEL; already-exported vars win. Before the parser:
+    # its defaults read the environment
     ap = argparse.ArgumentParser(description=__doc__.splitlines()[0])
     ap.add_argument("--model", default=os.environ.get("QWEN_MODEL"), help="default $QWEN_MODEL")
     ap.add_argument("--base-url", default=os.environ.get("LITELLM_BASE_URL", "https://litellm.vezilka.ai/v1"))

@@ -196,6 +196,11 @@ class CombinedReward:
                 self.panel, self.judges_disabled = None, True
         elif jstats.get("judge/calls"):
             self.judge_skips_in_row = 0
+        log_only = self.jcfg.get("mode", "reward") == "log_only"
+        if log_only:  # judged and logged above; the reward ignores the judge term
+            for row in sig:
+                for s in row:
+                    s.judge, s.judge_failed = None, False
         rewards = []
         for g, row in zip(groups, sig, strict=True):
             w = self.rcfg["weights"][g.domain]
@@ -227,6 +232,7 @@ class CombinedReward:
         stats["reward/metricx_nonfinite"] = float(nonfinite)
         stats["judge/term_dropped"] = float(bool(jstats.get("skip")))
         stats["judge/disabled"] = float(self.judges_disabled)
+        stats["judge/log_only"] = float(log_only)
         allr = [x for row in rewards for x in row]
         stats["reward/combined_mean"] = float(np.mean(allr)) if allr else 0.0
         self.last_stats, self.last_signals = stats, flat
@@ -247,57 +253,83 @@ class CombinedReward:
         if not items:
             return {"judge/calls": 0.0}
         res = self.panel.run(items)
-        names = list(res)
+        all_names = list(res)
+        # a judge that failed EVERY call this step (HTTP 5xx, circuit open) is left out, so the others still count:
+        # with two judges and one down, the step falls back to the single healthy judge instead of being dropped
+        names = [n for n in all_names if any(r.ok for r in res[n])] or all_names
+        calls_all = len(items) * len(all_names)
+        failed_all = sum(not r.ok for n in all_names for r in res[n])
         calls = len(items) * len(names)
         failed = sum(not r.ok for n in names for r in res[n])
-        stats: dict[str, Any] = {"judge/calls": float(calls), "judge/fail_rate": failed / calls,
-                                 "judge/groups_judged": float(len(chosen))}
+        stats: dict[str, Any] = {"judge/calls": float(calls_all), "judge/fail_rate": failed_all / calls_all,
+                                 "judge/groups_judged": float(len(chosen)),
+                                 "judge/judges_used": float(len(names) if failed < calls else 0)}
+        for n in all_names:
+            stats[f"judge/{n}_down"] = float(n not in names or failed == calls)
+        sev = self.jcfg.get("penalty_severity")
+        cats_ok = self.jcfg.get("penalty_categories")
+
+        def counted(errs: list) -> list:  # the errors the reward term counts (all, or e.g. MAJOR accuracy/omission/...)
+            return [e for e in errs if (not sev or e.severity == sev) and (not cats_ok or e.category in cats_ok)]
+
         misses: dict[str, int] = defaultdict(int)
         nerr: dict[str, int] = defaultdict(int)
         cats: dict[str, int] = defaultdict(int)
         den = self.jcfg.get("overlap_denominator", "longer")
         pen: dict[str, list[float]] = defaultdict(list)
         agreement: list[float] = []
+        judged_ok, any_major, counted_major, spans = 0, 0, 0, []
         for k, ((gi, i), it) in enumerate(zip(refs, items, strict=True)):
             s = sig[gi][i]
             located = {}
-            for n in names:
+            for n in all_names:
                 r = res[n][k]
                 if r.ok:
                     loc, miss = locate_all(r.errors or [], it.translation)
-                    located[n] = loc
                     misses[n] += miss
                     nerr[n] += len(r.errors or [])
                     for e in r.errors or []:  # per judge, domain and category (does the legal-register rule hold?)
                         cats[f"judge/{n}_{it.domain}_{e['category']}_count"] += 1
-                    s.per_judge[n] = sentence_penalty(loc)
+                    s.per_judge[n] = sentence_penalty(counted(loc))
                     pen[n].append(s.per_judge[n])
+                    if n in names:
+                        located[n] = loc
+                        spans.append(len(loc))
                 else:
                     s.per_judge[n] = None
-            if len(located) == len(names):
+            if names and len(located) == len(names):
+                judged_ok += 1
+                every = [e for loc in located.values() for e in loc]
+                any_major += any(e.severity == "major" for e in every)
+                counted_major += any(e.severity == "major" for e in counted(every))
                 if len(names) == 2:
-                    a, b = located[names[0]], located[names[1]]
+                    a, b = counted(located[names[0]]), counted(located[names[1]])
                     s.judge = sentence_penalty(agree(a, b, denominator=den))
-                    agreement.append(agreement_rate(a, b, denominator=den))
-                else:
-                    s.judge = sentence_penalty(located[names[0]])
+                    agreement.append(agreement_rate(located[names[0]], located[names[1]], denominator=den))
+                else:  # single judge (judges.use: [qwen], or the other judge down): its own errors
+                    s.judge = sentence_penalty(counted(located[names[0]]))
             else:
                 s.judge_failed = True
-        for n in names:
+        if judged_ok:
+            stats["judge/major_rate"] = any_major / judged_ok  # judged items with >= 1 MAJOR error (any category)
+            stats["judge/counted_major_rate"] = counted_major / judged_ok  # ... in the counted categories
+        if spans:
+            stats["judge/spans"] = float(np.mean(spans))  # located errors per successful judge call
+        for n in all_names:
             if pen[n]:
                 stats[f"judge/{n}_penalty_mean"] = float(np.mean(pen[n]))
             stats[f"judge/{n}_span_miss_rate"] = misses[n] / nerr[n] if nerr[n] else 0.0
             stats[f"judge/{n}_fail_rate"] = sum(not r.ok for r in res[n]) / len(items)
         if agreement:
             stats["judge/agreement_rate"] = float(np.mean(agreement))
-        for n in names:  # zero-filled for the categories r2 watches on legal text, so the curves are continuous
+        for n in all_names:  # zero-filled for the categories r2 watches on legal text, so the curves are continuous
             for c in ("fluency", "terminology"):
                 cats.setdefault(f"judge/{n}_legal_{c}_count", 0)
         stats.update({k: float(v) for k, v in cats.items()})
         agreed = [sig[gi][i].judge for gi, i in refs if sig[gi][i].judge is not None]
         if agreed:
             stats["judge/agreed_penalty_mean"] = float(np.mean(agreed))
-        if failed / calls > float(self.rcfg.get("skip_step_fail_frac", 0.10)):
+        if failed / calls > float(self.rcfg.get("skip_step_fail_frac", 0.10)):  # over the judges actually used
             stats["skip"] = True
         return stats
 

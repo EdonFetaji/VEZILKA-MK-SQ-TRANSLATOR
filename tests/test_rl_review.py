@@ -301,3 +301,115 @@ def test_preflight_missing_vllm_is_warn_only_when_unused(monkeypatch, capsys):
     r_on = P.Report()
     P.check_software(r_on, cfg_on)
     assert "[FAIL] vllm installed" in capsys.readouterr().out and r_on.fails == r_off.fails + 1
+
+
+# ── fast_hf profile: GRPO with transformers.generate inside the deadline ───────────────────────────────────────────
+def test_fast_hf_profile_values_and_one_generation_batch_per_step(tmp_path):
+    pytest.importorskip("trl")
+    from src.rl.grpo import grpo_args
+
+    cfg = C.load(profile="fast_hf")
+    g = cfg["grpo"]
+    assert cfg["profile"] == "fast_hf" and g["use_vllm"] is False
+    assert (g["num_generations"], g["prompts_per_step"], g["max_completion_length"]) == (4, 16, 256)
+    assert cfg["data"]["max_src_tokens"] == 140 and g["learning_rate"] == 5e-6 and g["beta"] == 1e-3
+    a = grpo_args(cfg, str(tmp_path), bf16=False)
+    assert a.num_generations == 4 and a.max_completion_length == 256
+    assert a.per_device_train_batch_size * a.gradient_accumulation_steps == 16 * 4  # 64 completions per step
+    assert a.generation_batch_size == 64  # one generate call = one optimizer step
+    assert a.shuffle_dataset is False and a.generation_kwargs == {"use_cache": True}
+    assert C.load()["grpo"]["num_generations"] == 8  # the default profile is unchanged
+    with pytest.raises(SystemExit, match="unknown profile"):
+        C.load(profile="nope")
+
+
+def test_length_buckets_group_similar_lengths_and_keep_every_row():
+    from src.rl.grpo import length_buckets
+
+    import random
+
+    rnd = random.Random(0)
+    rows = [{"id": i, "src": "w" * rnd.randint(5, 600)} for i in range(512)]
+    out = length_buckets(rows, batch=16, seed=1)
+    assert sorted(r["id"] for r in out) == list(range(512))  # every row exactly once
+    assert out == length_buckets(rows, batch=16, seed=1)  # seeded
+
+    def spread(seq):
+        blocks = [seq[b:b + 16] for b in range(0, len(seq), 16)]
+        return sum(max(len(r["src"]) for r in x) - min(len(r["src"]) for r in x) for x in blocks) / len(blocks)
+
+    assert spread(out) < 0.3 * spread(rows)  # generation batches are much more uniform in length
+
+
+def test_trl_sampler_without_shuffle_keeps_the_bucketed_order():
+    pytest.importorskip("trl")
+    from trl.trainer.grpo_trainer import RepeatSampler
+
+    idx = list(RepeatSampler(list(range(64)), mini_repeat_count=4, batch_size=16, repeat_count=8, shuffle=False, seed=1))
+    first_batch = idx[:64]
+    assert sorted(set(first_batch)) == list(range(16)) and first_batch[:8] == [0, 0, 0, 0, 1, 1, 1, 1]
+
+
+# ── vLLM via the NGC container ──────────────────────────────────────────────────────────────────────────────────────
+def test_container_requirements_never_pin_the_container_stack():
+    req = (Path(C.REPO_ROOT) / "src" / "rl" / "requirements-container.txt").read_text().splitlines()
+    pkgs = [ln.split("#")[0].strip() for ln in req if ln.split("#")[0].strip()]
+    names = {p.split("=")[0].split(">")[0].split("<")[0].lower() for p in pkgs}
+    assert "trl==1.19.0" in pkgs and "peft" in names and "sacrebleu" in names and "sentencepiece" in names
+    assert not names & {"torch", "vllm", "transformers", "torchvision", "triton"}  # those come from the image
+    assert "unbabel-comet" not in names
+
+
+def test_vllm_profile():
+    cfg = C.load(profile="vllm")
+    assert cfg["grpo"]["use_vllm"] and cfg["sample"]["use_vllm"] and cfg["fast_eval"]["use_vllm"]
+    assert cfg["grpo"]["num_generations"] == 8  # the full recipe
+    from src.rl.grpo import smoke_limit
+
+    assert smoke_limit(cfg) == 240
+
+
+def test_preflight_container_detection_and_pins(tmp_path, capsys):
+    from src.rl.scripts import preflight as P
+
+    assert P.in_container(env={}, dockerenv=str(tmp_path / "nope")) is False
+    (tmp_path / ".dockerenv").write_text("")
+    assert P.in_container(env={}, dockerenv=str(tmp_path / ".dockerenv"))
+    assert P.in_container(env={"NVIDIA_BUILD_ID": "123"}, dockerenv=str(tmp_path / "nope"))
+    good = {"vllm": "0.33.0", "torch": "2.15.0a0+abc", "transformers": "5.20.2", "trl": "1.19.0"}
+    r = P.Report()
+    P.check_container(r, good)
+    pins_ok = r.fails
+    r2 = P.Report()
+    P.check_container(r2, {**good, "torch": "2.16.0", "transformers": "5.24.1"})
+    assert r2.fails == pins_ok + 2 and "container pin torch" in capsys.readouterr().out
+
+
+def test_vllm_check_script_with_a_fake_vllm(monkeypatch, capsys):
+    import sys
+    import types
+
+    from src.rl.scripts import vllm_check as V
+
+    texts = {"mk-sq": "Ky ligj hyn në fuqi.", "sq-mk": "Овој закон влегува во сила."}
+
+    class FakeLLM:
+        def __init__(self, **kw):
+            FakeLLM.kw = kw
+
+        def generate(self, prompts, sp):
+            assert len(prompts) == 4 and all("<start_of_turn>" in p or p for p in prompts)
+            dirs = [s["direction"] for s in V.SAMPLES]
+            return [types.SimpleNamespace(outputs=[types.SimpleNamespace(text=texts[d], token_ids=[1] * 6)]) for d in dirs]
+
+    fake = types.SimpleNamespace(__version__="0.33.0", LLM=FakeLLM, SamplingParams=lambda **k: k)
+    monkeypatch.setitem(sys.modules, "vllm", fake)
+    monkeypatch.setattr("src.rl.common.load_processor", lambda cfg: "proc")
+    monkeypatch.setattr("src.rl.common.render_prompts", lambda proc, rows: [f"<start_of_turn>{r['src']}" for r in rows])
+    monkeypatch.setattr("src.rl.common.stop_ids", lambda proc: {1, 106})
+    assert V.main([]) == 0
+    out = capsys.readouterr().out
+    assert "VLLM_CHECK PASS" in out and "tokens/s" in out
+    assert FakeLLM.kw["gpu_memory_utilization"] == 0.4 and FakeLLM.kw["max_model_len"] == 1024
+    texts["mk-sq"] = "Овој закон."  # wrong script for Albanian -> FAIL
+    assert V.main([]) == 1 and "VLLM_CHECK FAIL" in capsys.readouterr().out
