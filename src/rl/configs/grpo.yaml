@@ -121,7 +121,7 @@ grpo:
   vllm_max_model_length: 1024
   gradient_checkpointing: true
   bf16: true
-  report_to: [tensorboard]
+  report_to: [tensorboard, wandb]   # wandb: needs WANDB_API_KEY + WANDB_PROJECT in the env (RUNBOOK); WANDB_MODE=offline if no login
   alarm:                     # forgetting alarm: greedy chrF++ on a fixed dev subset vs step 0 (= TG-20)
     every_steps: 100
     rows_per_set: 100        # FLORES_DEV and GAZ_DEV, both directions
